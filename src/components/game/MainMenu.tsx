@@ -85,6 +85,7 @@ export interface DailyBundle {
   yourRank: number | null;
   dailyBest: number | null;
   dailyPlayedScore?: number | null;
+  syncError?: boolean;
 }
 
 interface MainMenuProps {
@@ -98,6 +99,7 @@ interface MainMenuProps {
   onOpenAuth: () => void;
   onPlay: () => void;
   onPlayDaily: () => void;
+  onRetryDaily: () => void;
   onClaimQuest: (questId: string) => void;
   playerLevel: number;
   selectedFieldTheme: FieldThemeId;
@@ -117,6 +119,7 @@ export function MainMenu({
   onOpenAuth,
   onPlay,
   onPlayDaily,
+  onRetryDaily,
   onClaimQuest,
   playerLevel,
   selectedFieldTheme,
@@ -141,6 +144,8 @@ export function MainMenu({
     }))
   );
   const anyClaimable = questCards.some((c) => c.state === "claimable");
+  const dailyWasPlayed = daily.dailyBest !== null || daily.dailyPlayedScore != null;
+  const displayedDailyScore = Math.max(daily.dailyBest ?? 0, daily.dailyPlayedScore ?? 0);
   const currentTheme = FIELD_THEMES.find((theme) => theme.id === selectedFieldTheme) ?? FIELD_THEMES[0];
   const themeCards = FIELD_THEMES.map((theme) => {
     const unlocked = theme.unlockLevel <= playerLevel;
@@ -221,7 +226,7 @@ export function MainMenu({
           </nav>
 
           <div key={tab} id={`menu-panel-${tab}`} role="tabpanel" aria-labelledby={`menu-tab-${tab}`} className="menu-panel tab-fade flex flex-none flex-col rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
-            {tab === "quests" && <QuestsTab s={s} daily={daily} cards={questCards} onClaim={onClaimQuest} />}
+            {tab === "quests" && <QuestsTab s={s} daily={daily} cards={questCards} onClaim={onClaimQuest} onRetry={onRetryDaily} />}
             {tab === "how" && <HowTab s={s} />}
             {tab === "scores" && <ScoresTab s={s} top={top} globalTop={globalTop} user={user} />}
             {tab === "badges" && <BadgesTab owned={ownedBadges} />}
@@ -235,7 +240,7 @@ export function MainMenu({
         <button type="button" onClick={() => setPendingMode("daily")} title={s("dailyAria")} aria-label={s("dailyAria")} className="relative flex min-h-[60px] flex-1 flex-col items-center justify-center gap-0 rounded-2xl bg-[#2EC4B6] font-display text-[16px] tracking-wide text-[#0F1B3D] shadow-[0_5px_0_#1E8A80] transition hover:bg-[#4FD4C8] active:translate-y-[2px] active:shadow-[0_3px_0_#1E8A80]">
           <svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /><path d="m6 10 1.5 1.5L10.5 8.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
           <span className="flex items-center gap-1.5">{s("daily")}</span>
-          <span className={`font-sans text-[10px] font-extrabold leading-none ${daily.dailyBest !== null || daily.dailyPlayedScore != null ? "text-[#0F1B3D]" : "daily-status-pulse"}`}>{daily.dailyBest !== null || daily.dailyPlayedScore != null ? `${GAME_UI.dailyCompleted}: ${(daily.dailyBest ?? daily.dailyPlayedScore ?? 0).toLocaleString()}` : GAME_UI.dailyNotPlayed}</span>
+          <span className={`font-sans text-[10px] font-extrabold leading-none ${dailyWasPlayed ? "text-[#0F1B3D]" : "daily-status-pulse"}`}>{dailyWasPlayed ? `${GAME_UI.dailyCompleted}: ${displayedDailyScore.toLocaleString("tr-TR")}` : GAME_UI.dailyNotPlayed}</span>
           {anyClaimable && <span className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full bg-[#FF5A5F] ring-2 ring-[#0F1B3D]" aria-hidden="true" />}
         </button>
       </div></div>
@@ -395,11 +400,13 @@ function QuestsTab({
   daily,
   cards,
   onClaim,
+  onRetry,
 }: {
   s: DictFn;
   daily: DailyBundle;
   cards: QuestCard[];
   onClaim: (id: string) => void;
+  onRetry: () => void;
 }) {
   return (
     <>
@@ -417,6 +424,13 @@ function QuestsTab({
           {daily.streak} {s("streak")}
         </span>
       </div>
+
+      {daily.syncError && (
+        <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-amber-200/20 bg-amber-100/10 px-3 py-2">
+          <span role="status" className="text-[11px] font-semibold leading-snug text-[#F5D98A]">{GAME_UI.dailyOffline}</span>
+          <button type="button" onClick={onRetry} className="min-h-11 shrink-0 rounded-lg px-2 text-[11px] font-extrabold text-[#FFC93C] underline underline-offset-2">{GAME_UI.dailyRetry}</button>
+        </div>
+      )}
 
       <ul className="m-0 mt-2.5 list-none space-y-2.5">
         {cards.map((c) => (

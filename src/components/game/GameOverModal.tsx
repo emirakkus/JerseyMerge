@@ -54,7 +54,25 @@ export function GameOverModal({
   onRematch,
   onMenu,
 }: GameOverModalProps) {
-  const [shareToast, setShareToast] = useState(false);
+  const [shareToast, setShareToast] = useState("");
+  const shareOrCopy = async (title: string, text: string, copiedMessage: string): Promise<void> => {
+    setShareToast("");
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareToast(copiedMessage);
+    } catch {
+      setShareToast(GAME_UI.shareError);
+    }
+    window.setTimeout(() => setShareToast(""), 2200);
+  };
   const shareFriendChallenge = async () => {
     const code = createChallengeCode({
       seed: challengeSeed,
@@ -67,14 +85,7 @@ export function GameOverModal({
     url.searchParams.set("c", code);
     const link = url.toString();
     const text = GAME_UI.friendChallenge.shareText(score, link);
-    try {
-      if (navigator.share) await navigator.share({ title: GAME_UI.friendChallenge.button, text });
-      else {
-        await navigator.clipboard.writeText(text);
-        setShareToast(true);
-        window.setTimeout(() => setShareToast(false), 2200);
-      }
-    } catch { /* share sheet dismissed or clipboard unavailable */ }
+    await shareOrCopy(GAME_UI.friendChallenge.button, text, GAME_UI.friendChallenge.copied);
   };
   const shareDaily = async () => {
     if (!daily) return;
@@ -83,14 +94,7 @@ export function GameOverModal({
     const chainValues = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048];
     const chain = chainValues.filter((v) => v <= highest).map(() => "👕").join("");
     const card = GAME_UI.shareCard(dayNo, score, highest, daily.streak ?? 0, chain, window.location.origin);
-    try {
-      if (navigator.share) await navigator.share({ text: card });
-      else {
-        await navigator.clipboard.writeText(card);
-        setShareToast(true);
-        window.setTimeout(() => setShareToast(false), 2200);
-      }
-    } catch { /* share dialog dismissed or clipboard unavailable */ }
+    await shareOrCopy(GAME_UI.dailyChallenge, card, GAME_UI.copied);
   };
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0B1229]/80 p-4 backdrop-blur-[2px]">
@@ -139,7 +143,7 @@ export function GameOverModal({
         {daily && (
           <div className="mt-3 rounded-2xl bg-[#2EC4B6]/10 px-4 py-3 ring-1 ring-[#2EC4B6]/30">
             <p className="m-0 text-left text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#2EC4B6]">
-              {GAME_UI.dailyChallenge} · {daily.dayKey}
+              {GAME_UI.dailyChallenge} · {new Date(`${daily.dayKey}T00:00:00Z`).toLocaleDateString("tr-TR", { day: "numeric", month: "long", timeZone: "UTC" })}
             </p>
             {daily.isGuest ? (
               <p className="m-0 mt-1 text-[13px] font-semibold leading-snug text-[#C7CCEA]">
@@ -153,12 +157,12 @@ export function GameOverModal({
               <div className="mt-1 flex items-center justify-between">
                 <span className="text-[13px] font-bold text-[#C7CCEA]">{GAME_UI.dailyRank}</span>
                 <span className="font-display text-lg text-white">
-                  #{daily.rank} · best {daily.best?.toLocaleString()}
+                  #{daily.rank} · {GAME_UI.best} {daily.best?.toLocaleString("tr-TR")}
                 </span>
               </div>
             )}
             <button type="button" onClick={shareDaily} className="mt-3 min-h-11 w-full rounded-xl bg-[#2EC4B6]/20 px-3 py-2 text-sm font-extrabold text-[#2EC4B6] ring-1 ring-[#2EC4B6]/40">{GAME_UI.share}</button>
-            {shareToast && <p role="status" className="m-0 mt-2 text-xs text-white/80">{GAME_UI.copied}</p>}
+            {shareToast && <p role="status" className="m-0 mt-2 text-xs text-white/80">{shareToast}</p>}
           </div>
         )}
 
@@ -293,7 +297,7 @@ export function GameOverModal({
             {GAME_UI.mainMenu}
           </button>
         </div>
-        {shareToast && <p role="status" className="m-0 mt-2 text-xs text-white/85">{GAME_UI.friendChallenge.copied}</p>}
+        {shareToast && !daily && <p role="status" className="m-0 mt-2 text-xs text-white/85">{shareToast}</p>}
         <p className="m-0 mt-3 text-[12.5px] font-semibold text-[#9FB0E8]">
           {GAME_UI.restartTip}
         </p>

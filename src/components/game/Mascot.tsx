@@ -10,7 +10,7 @@ interface MascotProps {
 export function Mascot({ mood }: MascotProps) {
   return (
     <div
-      className={`pointer-events-none absolute right-2 top-2 z-[5] ${mood === "cheer" ? "mascot-bounce" : ""}`}
+      className={`pointer-events-none absolute right-2 top-2 z-[5] ${mood === "cheer" ? "mascot-cheer" : ""}`}
       aria-hidden="true"
     >
       <svg width="46" height="46" viewBox="0 0 48 48">

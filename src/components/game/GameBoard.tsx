@@ -7,6 +7,7 @@ import type { MissionView } from "@/lib/game/missions";
 import type { PowerupSnapshot } from "@/lib/game/powerups";
 import { sfx } from "@/lib/game/sfx";
 import type { FieldTheme } from "@/lib/game/fieldThemes";
+import { GAME_UI } from "@/lib/i18n";
 
 export interface GameHandle {
   start: (bonus?: Partial<PowerupSnapshot["inventory"]>, seed?: number) => void;
@@ -47,6 +48,7 @@ export function GameBoard({ gameRef, onScore, onNext, onUpcoming, onFollowing, o
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<JerseyEngine | null>(null);
+  const touchPointerRef = useRef<number | null>(null);
   const cbRef = useRef({ onScore, onNext, onUpcoming, onFollowing, onGameOver, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent });
   useEffect(() => {
     // Keep the callback slot current without recreating the engine.
@@ -172,18 +174,43 @@ export function GameBoard({ gameRef, onScore, onNext, onUpcoming, onFollowing, o
     >
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 h-full w-full cursor-crosshair select-none"
+        className="game-board-canvas absolute inset-0 h-full w-full cursor-crosshair select-none"
         style={{ touchAction: "none" }}
-        role="img"
-        aria-label="Jersey Merge play area"
-        onPointerMove={(e) => engineRef.current?.setAimFromClient(e.clientX)}
+        role="application"
+        tabIndex={0}
+        aria-label={GAME_UI.gameAreaLabel}
+        aria-describedby="game-area-instructions"
+        aria-keyshortcuts="ArrowLeft ArrowRight ArrowDown Space A D P J B K Z R"
+        onPointerMove={(e) => {
+          if (e.pointerType === "touch" && touchPointerRef.current !== e.pointerId) return;
+          engineRef.current?.setAimFromClient(e.clientX);
+        }}
         onPointerDown={(e) => {
+          if (e.pointerType === "touch") {
+            if (touchPointerRef.current !== null) return;
+            // iOS/Android webviews only allow audio after a user gesture.
+            sfx.unlock();
+            engineRef.current?.setAimFromClient(e.clientX);
+            touchPointerRef.current = e.pointerId;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            return;
+          }
           // iOS/Android webviews only allow audio after a user gesture.
           sfx.unlock();
           engineRef.current?.setAimFromClient(e.clientX);
           engineRef.current?.drop();
         }}
+        onPointerUp={(e) => {
+          if (touchPointerRef.current !== e.pointerId) return;
+          touchPointerRef.current = null;
+          engineRef.current?.setAimFromClient(e.clientX);
+          engineRef.current?.drop();
+        }}
+        onPointerCancel={(e) => {
+          if (touchPointerRef.current === e.pointerId) touchPointerRef.current = null;
+        }}
       />
+      <p id="game-area-instructions" className="sr-only">{GAME_UI.gameAreaInstructions}</p>
       {children}
     </div>
   );

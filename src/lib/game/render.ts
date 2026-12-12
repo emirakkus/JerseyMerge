@@ -104,10 +104,21 @@ export function drawBackground(ctx: CanvasRenderingContext2D, dangerLevel: numbe
   // danger line (coral, pulsing when in breach)
   ctx.save();
   ctx.setLineDash([12, 9]);
-  const pulse = dangerLevel > 0.02 ? 0.62 + dangerLevel * 0.35 * (0.55 + 0.45 * Math.sin(performance.now() / 130)) : 0.42;
+  const nearDanger = dangerLevel > 0.02;
+  const pulse = nearDanger
+    ? reducedMotion ? 0.9 : 0.62 + dangerLevel * 0.35 * (0.55 + 0.45 * Math.sin(performance.now() / 130))
+    : 0.42;
+  // The light keyline keeps this safety marker distinct on mid-tone fields too.
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.globalAlpha = 0.74;
+  ctx.lineWidth = nearDanger ? 6 : 4.5;
+  ctx.beginPath();
+  ctx.moveTo(0, DANGER_Y);
+  ctx.lineTo(BOARD_W, DANGER_Y);
+  ctx.stroke();
   ctx.strokeStyle = theme.dangerColor || ACCENT_CORAL;
   ctx.globalAlpha = pulse;
-  ctx.lineWidth = dangerLevel > 0.02 ? 3.5 : 2;
+  ctx.lineWidth = nearDanger ? 3.5 : 2;
   ctx.beginPath();
   ctx.moveTo(0, DANGER_Y);
   ctx.lineTo(BOARD_W, DANGER_Y);

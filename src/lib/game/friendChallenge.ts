@@ -6,6 +6,8 @@ export interface FriendChallenge {
 }
 
 const MAX_SCORE = 1_000_000_000;
+const MAX_JERSEY_VALUE = 2048;
+const CHAIN_VALUES = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, MAX_JERSEY_VALUE] as const;
 
 export function sanitizeChallengeName(value: string): string {
   return Array.from(value
@@ -19,8 +21,8 @@ export function sanitizeChallengeName(value: string): string {
 export function createChallengeCode(challenge: FriendChallenge): string {
   const json = JSON.stringify({
     seed: challenge.seed >>> 0,
-    score: Math.max(0, Math.min(MAX_SCORE, Math.floor(challenge.score))),
-    maxLevel: challenge.maxLevel,
+    score: Number.isFinite(challenge.score) ? Math.max(0, Math.min(MAX_SCORE, Math.floor(challenge.score))) : 0,
+    maxLevel: CHAIN_VALUES.includes(challenge.maxLevel as (typeof CHAIN_VALUES)[number]) ? challenge.maxLevel : 2,
     name: sanitizeChallengeName(challenge.name) || "Bir oyuncu",
   });
   const bytes = new TextEncoder().encode(json);
@@ -41,7 +43,7 @@ export function decodeChallengeCode(code: string): FriendChallenge | null {
     if (!Number.isInteger(record.seed) || Number(record.seed) < 0 || Number(record.seed) > 0xffffffff) return null;
     if (!Number.isSafeInteger(record.score) || Number(record.score) < 0 || Number(record.score) > MAX_SCORE) return null;
     const maxLevel = Number(record.maxLevel);
-    if (!Number.isSafeInteger(maxLevel) || maxLevel < 2 || maxLevel > MAX_SCORE || !Number.isInteger(Math.log2(maxLevel))) return null;
+    if (!Number.isSafeInteger(maxLevel) || !CHAIN_VALUES.includes(maxLevel as (typeof CHAIN_VALUES)[number])) return null;
     if (typeof record.name !== "string" || Array.from(record.name).length > 80) return null;
     const name = sanitizeChallengeName(record.name);
     return {

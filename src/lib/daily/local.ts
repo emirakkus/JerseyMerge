@@ -112,20 +112,36 @@ export function takeBank(): PowerupBank {
   return cur;
 }
 
-export function loadGuestStreak(): StreakState {
-  const s = read<StreakState>(GUEST_STREAK_KEY);
+function streakStorageKey(accountId?: number): string {
+  return accountId === undefined ? GUEST_STREAK_KEY : `${GUEST_STREAK_KEY}.account.${accountId}`;
+}
+
+function touchStorageKey(accountId?: number): string {
+  return accountId === undefined ? TOUCH_KEY : `${TOUCH_KEY}.account.${accountId}`;
+}
+
+export function loadDailyStreak(accountId?: number): StreakState {
+  const s = read<StreakState>(streakStorageKey(accountId));
   if (!s || typeof s.streak !== "number") return { streak: 0, lastActiveDay: null };
   return { streak: s.streak, lastActiveDay: typeof s.lastActiveDay === "string" ? s.lastActiveDay : null };
 }
 
+export function saveDailyStreak(s: StreakState, accountId?: number): void {
+  write(streakStorageKey(accountId), s);
+}
+
+export function loadGuestStreak(): StreakState {
+  return loadDailyStreak();
+}
+
 export function saveGuestStreak(s: StreakState): void {
-  write(GUEST_STREAK_KEY, s);
+  saveDailyStreak(s);
 }
 
-export function getTouchDayKey(): string | null {
-  return read<string>(TOUCH_KEY);
+export function getTouchDayKey(accountId?: number): string | null {
+  return read<string>(touchStorageKey(accountId));
 }
 
-export function setTouchDayKey(dayKey: string): void {
-  write(TOUCH_KEY, dayKey);
+export function setTouchDayKey(dayKey: string, accountId?: number): void {
+  write(touchStorageKey(accountId), dayKey);
 }

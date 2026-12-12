@@ -1,3 +1,5 @@
+import { GAME_UI } from "./i18n";
+
 /**
  * Cosmetic skins. Purely visual — they never change physics, radius or score.
  * A skin maps a jersey value to a style override (colors + pattern tier).
@@ -31,8 +33,7 @@ export interface SkinDef {
 export const SKINS: readonly SkinDef[] = [
   {
     id: "classic",
-    name: "Classic",
-    description: "The original sticker kits.",
+    ...GAME_UI.progress.skins.classic,
     scope: "all",
     style: { primary: "#4C9AFF", secondary: "#FFFFFF", number: "#FFFFFF", tier: 1 },
     rule: "default",
@@ -40,8 +41,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: "midnight",
-    name: "Midnight",
-    description: "Deep navy and electric blue.",
+    ...GAME_UI.progress.skins.midnight,
     scope: "all",
     style: { primary: "#1F2A5C", secondary: "#7DD3FC", number: "#FFFFFF", tier: 2 },
     rule: "score",
@@ -49,8 +49,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: "sunset",
-    name: "Sunset",
-    description: "Warm orange and pink.",
+    ...GAME_UI.progress.skins.sunset,
     scope: "all",
     style: { primary: "#FF7A5F", secondary: "#FFD166", number: "#FFFFFF", tier: 3 },
     rule: "score",
@@ -58,8 +57,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: "emerald",
-    name: "Emerald",
-    description: "Pitch green and gold trim.",
+    ...GAME_UI.progress.skins.emerald,
     scope: "all",
     style: { primary: "#1FAE5A", secondary: "#FFC93C", number: "#FFFFFF", tier: 4 },
     rule: "score",
@@ -67,8 +65,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: "champion",
-    name: "Champion",
-    description: "Gold and white, for the big leagues.",
+    ...GAME_UI.progress.skins.champion,
     scope: "all",
     style: { primary: "#FFC93C", secondary: "#FFFFFF", number: "#0F1B3D", tier: 6 },
     rule: "level",

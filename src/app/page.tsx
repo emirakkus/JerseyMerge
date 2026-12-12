@@ -21,7 +21,7 @@ import {
   type PowerupId,
   type PowerupSnapshot,
 } from "@/lib/game/powerups";
-import { utcDayKey } from "@/lib/game/prng";
+import { dailySeed, utcDayKey } from "@/lib/game/prng";
 import {
   DailyQuestTracker,
   emptyCounters,
@@ -38,10 +38,12 @@ import {
   loadBank,
   loadClaimed,
   loadCounters,
+  loadDailyStreak,
   loadGuestStreak,
   saveClaimed,
   saveBank,
   saveCounters,
+  saveDailyStreak,
   saveGuestStreak,
   setTouchDayKey,
 } from "@/lib/daily/local";
@@ -68,6 +70,7 @@ import { sfx } from "@/lib/game/sfx";
 import { GAME_UI } from "@/lib/i18n";
 import { JerseySprite } from "@/components/game/JerseySprite";
 import { EvolutionStrip } from "@/components/game/EvolutionStrip";
+import { FirstRunGuide } from "@/components/game/FirstRunGuide";
 import { loadHapticsEnabled, setHapticsEnabled } from "@/lib/game/haptics";
 import { decodeChallengeCode, randomChallengeSeed, type FriendChallenge } from "@/lib/game/friendChallenge";
 import { FIELD_THEMES, resolveFieldTheme, unlockedFieldThemes, type FieldThemeId } from "@/lib/game/fieldThemes";
@@ -77,6 +80,30 @@ interface MeResponse {
   top: ScoreEntry[];
   badges: string[];
 }
+
+function readDailyPlayedScore(dayKey: string): number | null {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem("jersey-merge.daily-played") ?? "null") as { dayKey?: string; score?: number } | null;
+    return saved?.dayKey === dayKey && typeof saved.score === "number" && Number.isFinite(saved.score) && saved.score >= 0
+      ? Math.floor(saved.score)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDailyPlayedScore(dayKey: string, score: number): number {
+  const next = Math.max(readDailyPlayedScore(dayKey) ?? 0, Math.floor(score));
+  try {
+    window.localStorage.setItem("jersey-merge.daily-played", JSON.stringify({ dayKey, score: next }));
+  } catch { /* local fallback may be unavailable */ }
+  return next;
+}
+
+type RequestedRun =
+  | { mode: "classic" }
+  | { mode: "daily"; seed: number }
+  | { mode: "challenge"; challenge: FriendChallenge };
 
 export default function HomePage() {
   const [booted, setBooted] = useState(false);
@@ -110,6 +137,8 @@ export default function HomePage() {
   const modeRef = useRef<"classic" | "daily" | "challenge">("classic");
   const [dayKey, setDayKey] = useState("");
   const [dailyPlayedScore, setDailyPlayedScore] = useState<number | null>(null);
+  const [dailySyncError, setDailySyncError] = useState(false);
+  const [dailyStateReady, setDailyStateReady] = useState(false);
   const [questCounters, setQuestCounters] = useState<QuestCounters>(emptyCounters);
   const [dailyMeta, setDailyMeta] = useState<{
     seed: number;
@@ -123,8 +152,12 @@ export default function HomePage() {
   const [dailyResult, setDailyResult] = useState<DailyResultInfo | null>(null);
   const [challengeInvite, setChallengeInvite] = useState<FriendChallenge | null>(null);
   const [activeChallenge, setActiveChallenge] = useState<FriendChallenge | null>(null);
+  const [firstRunGuide, setFirstRunGuide] = useState<{ run: RequestedRun; step: 0 | 1 } | null>(null);
   const runMaxValue = useRef(2);
   const runSeed = useRef(0);
+  const runDayKey = useRef("");
+  const dailyStateReadyRef = useRef(false);
+  const dailyLoadRequest = useRef(0);
   const [streak, setStreak] = useState(0);
   const trackerRef = useRef<DailyQuestTracker | null>(null);
   // Keep SSR and the first browser render identical; restore local progress after hydration.
@@ -227,15 +260,13 @@ export default function HomePage() {
     setQuestCounters(counters);
     trackerRef.current = new DailyQuestTracker(dk, counters);
     progressTrackerRef.current = new ProgressTracker(loadProgress());
-    loadDailyState();
-
     // Simple daily quests: fixed set, same for everyone, every day.
     setDailyMeta((m) => ({
-      seed: m?.seed ?? 0,
+      seed: m?.seed ?? dailySeed(dk),
       quests: getSimpleDailyQuests(),
       board: m?.board ?? [],
       claimed: m?.claimed ?? loadClaimed(dk),
-      streak: m?.streak ?? loadGuestStreak().streak,
+      streak: m?.streak ?? loadDailyStreak(user?.id).streak,
       yourRank: m?.yourRank ?? null,
       dailyBest: m?.dailyBest ?? null,
     }));
@@ -249,13 +280,7 @@ export default function HomePage() {
     setBest(b);
     if (modeRef.current === "daily") {
       const dk = dayKey || utcDayKey();
-      setDailyPlayedScore((current) => Math.max(current ?? 0, s));
-      try {
-        const raw = window.localStorage.getItem("jersey-merge.daily-played");
-        const saved = raw ? JSON.parse(raw) as { dayKey?: string; score?: number } : null;
-        const previous = saved?.dayKey === dk && typeof saved.score === "number" ? saved.score : 0;
-        window.localStorage.setItem("jersey-merge.daily-played", JSON.stringify({ dayKey: dk, score: Math.max(previous, s) }));
-      } catch { /* storage may be unavailable */ }
+      setDailyPlayedScore(saveDailyPlayedScore(dk, s));
     }
     if (s > 0) {
       setCheering(true);
@@ -299,54 +324,94 @@ export default function HomePage() {
 
   const loadDailyState = useCallback(() => {
     const localDayKey = utcDayKey();
+    const requestId = ++dailyLoadRequest.current;
+    dailyStateReadyRef.current = false;
+    setDailyStateReady(false);
+    setDailySyncError(false);
+    setDayKey(localDayKey);
     // Restore this browser's completion independently of the account/leaderboard API.
     // A database outage must not make a finished local daily run look unplayed.
-    try {
-      const saved = JSON.parse(window.localStorage.getItem("jersey-merge.daily-played") ?? "null") as { dayKey?: string; score?: number } | null;
-      setDailyPlayedScore(saved?.dayKey === localDayKey && typeof saved.score === "number" ? saved.score : null);
-    } catch { setDailyPlayedScore(null); }
+    setDailyPlayedScore(readDailyPlayedScore(localDayKey));
+    const localStreak = loadDailyStreak(user?.id);
+    setStreak(localStreak.streak);
     api<DailyStateResponse>("/api/daily/state")
       .then((data) => {
+        if (requestId !== dailyLoadRequest.current) return;
+        dailyStateReadyRef.current = true;
+        setDailyStateReady(true);
+        setDailySyncError(false);
         setDayKey(data.dayKey);
-        try {
-          const saved = JSON.parse(window.localStorage.getItem("jersey-merge.daily-played") ?? "null") as { dayKey?: string; score?: number } | null;
-          setDailyPlayedScore(saved?.dayKey === data.dayKey && typeof saved.score === "number" ? saved.score : null);
-        } catch { setDailyPlayedScore(null); }
+        setDailyPlayedScore(readDailyPlayedScore(data.dayKey));
+        const dailyStreak = data.you
+          ? { streak: data.you.streak, lastActiveDay: data.you.lastActiveDay }
+          : loadDailyStreak();
+        if (data.you) saveDailyStreak(dailyStreak, user?.id);
+        setStreak(dailyStreak.streak);
         setDailyMeta({
           seed: data.seed,
           quests: data.quests,
           board: data.board,
           claimed: data.you ? data.you.claimed : loadClaimed(data.dayKey),
-          streak: data.you ? data.you.streak : loadGuestStreak().streak,
+          streak: dailyStreak.streak,
           yourRank: data.you ? data.you.dailyRank : null,
           dailyBest: data.you ? data.you.dailyBest : null,
         });
       })
       .catch(() => {
-        /* offline: daily features stay in local-only mode */
+        if (requestId !== dailyLoadRequest.current) return;
+        dailyStateReadyRef.current = true;
+        setDailyStateReady(true);
+        setDailySyncError(true);
+        setDayKey(localDayKey);
+        setStreak(localStreak.streak);
+        setDailyMeta((current) => current ?? {
+          seed: dailySeed(localDayKey),
+          quests: getSimpleDailyQuests(),
+          board: [],
+          claimed: loadClaimed(localDayKey),
+          streak: localStreak.streak,
+          yourRank: null,
+          dailyBest: null,
+        });
       });
-  }, []);
+  }, [user]);
+
+  useEffect(() => {
+    dailyStateReadyRef.current = false;
+    const timer = window.setTimeout(loadDailyState, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadDailyState]);
 
   // Streak touch: once per UTC day (server for accounts, local for guests).
   useEffect(() => {
-    if (!dayKey || getTouchDayKey() === dayKey) return;
+    if (!dayKey || !dailyStateReady || !dailyStateReadyRef.current) return;
+    const accountId = user?.id;
+    if (getTouchDayKey(accountId) === dayKey) return;
     if (user) {
       api<TouchResult>("/api/daily/touch", { method: "POST" })
         .then((r) => {
+          const next = { streak: r.streak, lastActiveDay: r.dayKey };
           setStreak(r.streak);
-          setTouchDayKey(dayKey);
-          if (dailyMeta) setDailyMeta({ ...dailyMeta, streak: r.streak });
+          saveDailyStreak(next, accountId);
+          setTouchDayKey(r.dayKey, accountId);
+          setDailyMeta((current) => current ? { ...current, streak: r.streak } : current);
         })
         .catch(() => {
-          /* offline — streak continues locally next open */
+          setDailySyncError(true);
+          const next = touchStreak(loadDailyStreak(accountId), dayKey);
+          saveDailyStreak(next, accountId);
+          setStreak(next.streak);
+          setDailyMeta((current) => current ? { ...current, streak: next.streak } : current);
         });
     } else {
-      const next = touchStreak(loadGuestStreak(), dayKey);
-      saveGuestStreak(next);
-      setStreak(next.streak);
-      setTouchDayKey(dayKey);
+      void Promise.resolve().then(() => {
+        const next = touchStreak(loadGuestStreak(), dayKey);
+        saveGuestStreak(next);
+        setStreak(next.streak);
+        setTouchDayKey(dayKey);
+      });
     }
-  }, [user, dayKey, dailyMeta]);
+  }, [user, dayKey, dailyStateReady]);
 
   const persistProgress = useCallback(
     (remote?: ProgressDto) => {
@@ -497,16 +562,14 @@ export default function HomePage() {
       const isChallenge = modeRef.current === "challenge";
       if (isDaily) {
         // Daily challenge: guests play but are not recorded.
-        const dk = dayKey || utcDayKey();
-        const savedScore = dailyPlayedScore ?? 0;
-        const recordedScore = Math.max(savedScore, s);
+        const dk = runDayKey.current || dayKey || utcDayKey();
+        const recordedScore = saveDailyPlayedScore(dk, s);
         setDailyPlayedScore(recordedScore);
-        try { window.localStorage.setItem("jersey-merge.daily-played", JSON.stringify({ dayKey: dk, score: recordedScore })); } catch { /* storage may be unavailable */ }
         if (user) {
           setDailyResult({ dayKey: dk, isGuest: false, maxValue: runMaxValue.current, streak });
           api<{ dayKey: string; best: number; isNewBest: boolean; rank: number }>(
             "/api/daily/challenge",
-            { method: "POST", body: JSON.stringify({ score: s, timeMs, dayKey: dk, seed: dailyMeta?.seed }) }
+            { method: "POST", body: JSON.stringify({ score: s, timeMs, dayKey: dk, seed: runSeed.current }) }
           )
             .then((r) => {
               setDailyResult({
@@ -571,17 +634,24 @@ export default function HomePage() {
       setCombo(null);
       setStatus("over");
     },
-    [user, badges, badgesAtRunStart, powerups, refreshGlobal, dayKey, loadDailyState, persistProgress, dailyMeta, questCounters, streak, dailyPlayedScore]
+    [user, badges, badgesAtRunStart, powerups, refreshGlobal, dayKey, loadDailyState, persistProgress, streak]
   );
 
   const beginRun = useCallback(
     (runMode: "classic" | "daily" | "challenge", seed?: number, challenge?: FriendChallenge) => {
       sfx.unlock();
-      const seedForRun = seed ?? randomChallengeSeed();
+      const runDay = runMode === "daily" ? utcDayKey() : "";
+      const seedForRun = seed ?? (runMode === "daily" ? dailySeed(runDay) : randomChallengeSeed());
       runSeed.current = seedForRun;
+      runDayKey.current = runDay;
       modeRef.current = runMode;
       runMaxValue.current = 2;
       setHighestReached(2);
+      setMissions(initialMissionViews());
+      if (runMode === "daily") {
+        setDayKey(runDay);
+        setDailyPlayedScore(saveDailyPlayedScore(runDay, 0));
+      }
       const bonus = loadBank();
       setActiveChallenge(runMode === "challenge" ? challenge ?? null : null);
       setChallengeInvite(null);
@@ -605,15 +675,46 @@ export default function HomePage() {
     [badges]
   );
 
-  const startGame = useCallback(() => beginRun("classic"), [beginRun]);
-
-  const startChallenge = useCallback((challenge: FriendChallenge) => {
-    beginRun("challenge", challenge.seed, challenge);
+  const launchRequestedRun = useCallback((run: RequestedRun) => {
+    if (run.mode === "daily") beginRun("daily", run.seed);
+    else if (run.mode === "challenge") beginRun("challenge", run.challenge.seed, run.challenge);
+    else beginRun("classic");
   }, [beginRun]);
 
+  const requestRun = useCallback((run: RequestedRun) => {
+    let guideSeen = false;
+    try {
+      guideSeen = window.localStorage.getItem("jersey-merge.first-run-guide.seen") === "1";
+    } catch {
+      guideSeen = true;
+    }
+    if (guideSeen) {
+      launchRequestedRun(run);
+      return;
+    }
+    setFirstRunGuide({ run, step: 0 });
+  }, [launchRequestedRun]);
+
+  const finishFirstRunGuide = useCallback(() => {
+    if (!firstRunGuide) return;
+    try {
+      window.localStorage.setItem("jersey-merge.first-run-guide.seen", "1");
+    } catch { /* play without persisting the guide preference */ }
+    const run = firstRunGuide.run;
+    setFirstRunGuide(null);
+    launchRequestedRun(run);
+  }, [firstRunGuide, launchRequestedRun]);
+
+  const startGame = useCallback(() => requestRun({ mode: "classic" }), [requestRun]);
+
+  const startChallenge = useCallback((challenge: FriendChallenge) => {
+    requestRun({ mode: "challenge", challenge });
+  }, [requestRun]);
+
   const startDaily = useCallback(() => {
-    if (dailyMeta) beginRun("daily", dailyMeta.seed);
-  }, [beginRun, dailyMeta]);
+    const day = utcDayKey();
+    requestRun({ mode: "daily", seed: dailySeed(day) });
+  }, [requestRun]);
 
   const togglePause = useCallback(() => {
     const game = gameRef.current;
@@ -775,7 +876,7 @@ export default function HomePage() {
           <div className="flex items-center gap-2">
             <span
               title={`${GAME_UI.levelShort} ${lvlInfo.level} · ${progress.xp.toLocaleString()} XP`}
-              className="hidden h-12 items-center gap-1.5 rounded-xl bg-[#1B2450] px-2.5 ring-1 ring-white/10 min-[380px]:flex"
+              className="hidden h-12 items-center gap-1.5 rounded-xl bg-[#1B2450] px-2.5 ring-1 ring-white/10 min-[420px]:flex"
             >
               <svg width="14" height="14" viewBox="0 0 16 16" className="text-[#FFC93C]" aria-hidden="true">
                 <path d="M8 1.5 9.9 6l4.6.3-3.5 3 1.1 4.5L8 11.2l-4.1 2.6 1.1-4.5-3.5-3L6.1 6z" fill="currentColor" />
@@ -891,6 +992,7 @@ export default function HomePage() {
               <LevelStrip
                 score={score}
                 modeLabel={mode === "daily" && dayKey ? `${GAME_UI.dailyLabel} ${dayKey.slice(5)}` : undefined}
+                danger={danger && status === "playing"}
               />
               {(status === "playing" || status === "paused") && (
                 <div className="next-pieces-box" aria-label={`${GAME_UI.next}: ${upcoming}; ${GAME_UI.following}: ${following}`}>
@@ -901,6 +1003,7 @@ export default function HomePage() {
               )}
             </div>
             {(status === "playing" || status === "paused") && <EvolutionStrip nextValue={next} highestValue={highestReached} />}
+            {(status === "playing" || status === "paused") && <MissionStrip missions={missions} />}
           </div>
 
           <section className="layout-board">
@@ -921,15 +1024,30 @@ export default function HomePage() {
           >
             {status === "idle" && <Mascot mood={mood} />}
             {combo && combo.count >= 2 && (
-              <div className="combo-chip pointer-events-none absolute left-2 top-2 z-[5] rounded-full bg-[#101d42]/85 px-3 py-1 shadow-lg">
+              <div role="status" aria-live="polite" className="combo-chip pointer-events-none absolute left-2 top-2 z-[5] rounded-full bg-[#101d42]/85 px-3 py-1 shadow-lg">
                 <span className="font-display text-sm tracking-wide text-amber-300">
                   {GAME_UI.combo(combo.count, combo.multiplier)}
                 </span>
               </div>
             )}
             {status === "idle" && challengeInvite && (
-              <div className="absolute inset-0 z-20 grid place-items-center bg-[#0B1229]/85 p-5 backdrop-blur-sm">
-                <section role="dialog" aria-modal="true" aria-label={GAME_UI.friendChallenge.button} className="w-full max-w-[360px] rounded-3xl bg-[#16204A] p-6 text-center text-white shadow-2xl ring-1 ring-white/15">
+              <div className="absolute inset-0 z-20 grid place-items-center bg-[#0B1229]/85 p-5 backdrop-blur-sm" onClick={(event) => { if (event.target === event.currentTarget) setChallengeInvite(null); }}>
+                <section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="challenge-invite-title"
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") { event.preventDefault(); setChallengeInvite(null); return; }
+                    if (event.key !== "Tab") return;
+                    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])"));
+                    const first = buttons[0];
+                    const last = buttons[buttons.length - 1];
+                    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+                    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+                  }}
+                  className="w-full max-w-[360px] rounded-3xl bg-[#16204A] p-6 text-center text-white shadow-2xl ring-1 ring-white/15"
+                >
+                  <h2 id="challenge-invite-title" className="sr-only">{GAME_UI.friendChallenge.button}</h2>
                   <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#2EC4B6]">{GAME_UI.title}</p>
                   <h2 className="m-0 mt-3 font-display text-2xl leading-tight">{GAME_UI.friendChallenge.invite(challengeInvite.name, challengeInvite.score)}</h2>
                   <p className="m-0 mt-3 text-sm font-bold text-[#C7CCEA]">{GAME_UI.friendChallenge.highest(challengeInvite.maxLevel)}</p>
@@ -964,10 +1082,12 @@ export default function HomePage() {
                   yourRank: dailyMeta?.yourRank ?? null,
                   dailyBest: dailyMeta?.dailyBest ?? null,
                   dailyPlayedScore,
+                  syncError: dailySyncError,
                 }}
                 onOpenAuth={openAuth}
                 onPlay={startGame}
                 onPlayDaily={startDaily}
+                onRetryDaily={loadDailyState}
                 onClaimQuest={claimQuest}
                 playerLevel={lvlInfo.level}
                 selectedFieldTheme={selectedFieldTheme.id}
@@ -1020,6 +1140,18 @@ export default function HomePage() {
         </div>
 
       </main>
+
+      {firstRunGuide && (
+        <FirstRunGuide
+          step={firstRunGuide.step}
+          onContinue={() => {
+            if (firstRunGuide.step === 0) setFirstRunGuide({ ...firstRunGuide, step: 1 });
+            else finishFirstRunGuide();
+          }}
+          onSkip={finishFirstRunGuide}
+          onLater={() => setFirstRunGuide(null)}
+        />
+      )}
 
       {authOpen && (
         <AuthModal
