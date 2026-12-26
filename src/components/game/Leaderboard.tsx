@@ -1,6 +1,7 @@
 "use client";
 
 import type { ScoreEntry } from "@/lib/game/scoring";
+import { GAME_UI } from "@/lib/i18n";
 
 export function rankBadgeClass(index: number): string {
   if (index === 0) return "bg-[#FFC93C] text-[#0F1B3D]";
@@ -19,7 +20,7 @@ export function Leaderboard({ entries, highlightName }: LeaderboardProps) {
     <section
       id="leaderboard"
       className="scroll-mt-4 rounded-2xl bg-[#1B2450]/50 p-4 ring-1 ring-white/10"
-      aria-label="Leaderboard"
+      aria-label={GAME_UI.leaderboard}
     >
       <div className="flex items-center justify-between">
         <h2 className="m-0 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#9FB0E8]">
@@ -32,14 +33,14 @@ export function Leaderboard({ entries, highlightName }: LeaderboardProps) {
               strokeLinejoin="round"
             />
           </svg>
-          Leaderboard
+          {GAME_UI.leaderboard}
         </h2>
-        <span className="text-[11px] font-semibold text-[#9FB0E8]">Top 10 · all players</span>
+        <span className="text-[11px] font-semibold text-[#9FB0E8]">{GAME_UI.rankingTop}</span>
       </div>
 
       {entries.length === 0 ? (
         <p className="m-0 mt-3 rounded-xl bg-white/5 px-4 py-6 text-center text-[13px] font-medium text-[#9FB0E8]">
-          No scores yet. Play a game and claim the top spot!
+          {GAME_UI.rankingEmpty}
         </p>
       ) : (
         <ol className="m-0 mt-3 list-none space-y-1.5">
@@ -66,6 +67,7 @@ export function Leaderboard({ entries, highlightName }: LeaderboardProps) {
                   · {new Date(entry.at).toLocaleDateString()}
                 </p>
               </div>
+              {highlightName === entry.name && <span className="rounded-full bg-[#FFC93C] px-2 text-xs font-bold text-[#0F1B3D]">{GAME_UI.you}</span>}
               <span className="font-display text-[19px] tabular-nums text-white">
                 {entry.score.toLocaleString()}
               </span>

@@ -9,6 +9,6 @@ export type GameEvent =
   | { type: "merge"; value: number; combo: number }
   | { type: "powerup"; id: PowerupId }
   | { type: "score"; total: number }
-  | { type: "gameover"; score: number };
+  | { type: "gameover"; score: number; specialSuccess?: boolean };
 
 export type GameEventListener = (event: GameEvent) => void;

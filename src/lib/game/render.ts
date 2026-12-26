@@ -23,6 +23,7 @@ export interface FrameState {
   nextValue: number;
   showAim: boolean;
   dangerLevel: number;
+  dangerRemaining?: number;
   ts: number;
   reducedMotion: boolean;
   fieldTheme: FieldTheme;
@@ -37,6 +38,7 @@ const JERSEY_ART_SCALE = 1.28;
 const JERSEY_ART_HEIGHT_SCALE = 1.12;
 const backgroundGradients = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasGradient>>();
 const dangerGradients = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+const aimGradients = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
 
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
@@ -63,6 +65,20 @@ export function drawFrame(
   }
   fx.draw(ctx);
   drawDangerVignette(ctx, state.dangerLevel, state.ts);
+  if (state.dangerRemaining !== undefined && state.dangerRemaining > 0) {
+    ctx.save();
+    ctx.font = "900 18px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const x = BOARD_W / 2, y = DANGER_Y + 19;
+    ctx.fillStyle = "rgba(85,12,29,.9)";
+    ctx.beginPath();
+    ctx.roundRect(x - 19, y - 12, 38, 24, 12);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(String(Math.ceil(state.dangerRemaining)), x, y);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -143,27 +159,51 @@ export function drawBackground(ctx: CanvasRenderingContext2D, dangerLevel: numbe
 export function drawAim(ctx: CanvasRenderingContext2D, aimX: number, heldValue: number, jerseys: readonly RenderJersey[], theme: FieldTheme = CLASSIC_FIELD_THEME): void {
   const r = radiusFor(heldValue);
   const landingY = ghostLandingY(aimX, r, jerseys);
-  drawJerseyIcon(ctx, aimX, DROP_Y, heldValue, r, 1);
-  drawJerseyIcon(ctx, aimX, landingY, heldValue, r, theme.ghostFill);
   ctx.save();
-  ctx.globalAlpha = 0.68;
-  ctx.strokeStyle = theme.ghostOutline;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(aimX, landingY, r * 0.94, 0, Math.PI * 2);
-  ctx.stroke();
+  const startY = DROP_Y + r + 4;
+  const endY = landingY - r - 4;
+  // A tapered guide and spaced light points keep the target visible on every field.
+  if (endY > startY) {
+    let beam = aimGradients.get(ctx);
+    if (!beam) {
+      beam = ctx.createLinearGradient(0, DROP_Y, 0, BOARD_H);
+      beam.addColorStop(0, "rgba(255,255,255,.48)");
+      beam.addColorStop(1, "rgba(255,255,255,.06)");
+      aimGradients.set(ctx, beam);
+    }
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(aimX - 2.5, startY);
+    ctx.lineTo(aimX + 2.5, startY);
+    ctx.lineTo(aimX + .7, endY);
+    ctx.lineTo(aimX - .7, endY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.62)";
+    for (let y = startY + 10; y < endY - 3; y += 15) {
+      ctx.beginPath();
+      ctx.arc(aimX, y, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.restore();
-  const x = aimX;
+  drawJerseyIcon(ctx, aimX, landingY, heldValue, r, theme.ghostFill);
+  // The held jersey sits above a compact aiming halo.
   ctx.save();
-  ctx.setLineDash([4, 10]);
-  ctx.strokeStyle = "rgba(255,255,255,0.22)";
+  ctx.strokeStyle = theme.ghostOutline;
+  ctx.globalAlpha = .72;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(x, DROP_Y + r + 3);
-  ctx.lineTo(x, landingY - r - 2);
+  ctx.arc(aimX, DROP_Y, r + 4, Math.PI * .08, Math.PI * .92);
   ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.strokeStyle = "#ffffff";
+  ctx.globalAlpha = .5;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(aimX, DROP_Y, r + 7, Math.PI * .22, Math.PI * .78);
+  ctx.stroke();
   ctx.restore();
+  drawJerseyIcon(ctx, aimX, DROP_Y, heldValue, r, 1);
 }
 
 const WEATHER_PARTICLE_CAP = 40;

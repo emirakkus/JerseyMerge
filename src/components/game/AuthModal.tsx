@@ -8,6 +8,7 @@ type Mode = "login" | "register";
 
 interface AuthModalProps {
   user: ApiUser | null;
+  best: number;
   googleEnabled: boolean;
   onClose: () => void;
   onAuthed: (user: ApiUser) => void;
@@ -18,7 +19,7 @@ interface AuthModalProps {
  * Sign-in / sign-up dialog (dark sticker style). The actual auth flow is
  * handled by the page via /api/auth/* — this component owns the UI state.
  */
-export function AuthModal({ user, googleEnabled, onClose, onAuthed, onSignedOut }: AuthModalProps) {
+export function AuthModal({ user, best, googleEnabled, onClose, onAuthed, onSignedOut }: AuthModalProps) {
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -137,7 +138,7 @@ export function AuthModal({ user, googleEnabled, onClose, onAuthed, onSignedOut 
               </span>
               <div className="text-left">
                 <p className="m-0 font-display text-[19px] leading-tight text-white">{user.username}</p>
-                <p className="m-0 text-[12.5px] font-bold text-[#C7CCEA]">{GAME_UI.auth.bestAndStreak(user.bestScore, user.streak ?? 0)}</p>
+                <p className="m-0 text-[12.5px] font-bold text-[#C7CCEA]">{GAME_UI.auth.bestAndStreak(best, user.streak ?? 0)}</p>
               </div>
             </div>
               <div className="mt-5 flex flex-col gap-2">
@@ -259,7 +260,7 @@ export function AuthModal({ user, googleEnabled, onClose, onAuthed, onSignedOut 
               </button>
             </form>
 
-            <p className="m-0 mt-3 text-[12.5px] font-semibold leading-snug text-[#C7CCEA]">{GAME_UI.auth.description}</p>
+            <p className="m-0 mt-3 text-[12.5px] font-semibold leading-snug text-[#C7CCEA]">{GAME_UI.auth.description} {GAME_UI.auth.mergePolicy}</p>
             <button
               type="button"
               onClick={onClose}

@@ -82,6 +82,7 @@ export function FirstRunGuide({ step, onContinue, onSkip, onLater }: FirstRunGui
           )}
         </div>
         <p id="first-run-guide-body">{copy.body}</p>
+        {step === 1 && <p>{GAME_UI.powerupHint}</p>}
         <div className="first-run-guide-actions">
           <button ref={primaryRef} type="button" onClick={onContinue} className="first-run-guide-primary">
             {step === 0 ? GAME_UI.firstRunGuide.continue : GAME_UI.firstRunGuide.start}

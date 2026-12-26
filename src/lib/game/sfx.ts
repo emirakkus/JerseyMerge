@@ -2,11 +2,26 @@
 
 const MUTE_KEY = "jersey-merge.muted";
 const MUSIC_KEY = "jersey-merge.music-enabled";
+const VOLUME_KEY = "jersey-merge.volume";
 
 class Sfx {
   private ctx: AudioContext | null = null;
   private muted = false;
   private musicEnabled = false;
+  private volume = 1;
+
+  loadVolume(): number {
+    try {
+      const raw = window.localStorage.getItem(VOLUME_KEY);
+      return raw === null ? 1 : Math.max(0, Math.min(1, Number(raw) || 0));
+    } catch { return 1; }
+  }
+
+  setVolume(value: number): void {
+    this.volume = Math.max(0, Math.min(1, value));
+    try { window.localStorage.setItem(VOLUME_KEY, String(this.volume)); } catch { /* storage unavailable */ }
+    if (this.ctx && this.musicGain) this.musicGain.gain.setTargetAtTime(0.008 * this.volume, this.ctx.currentTime, 0.05);
+  }
   private musicOscillator: OscillatorNode | null = null;
   private musicGain: GainNode | null = null;
   private musicTimer: number | null = null;
@@ -84,7 +99,7 @@ class Sfx {
     oscillator.type = "sine";
     oscillator.frequency.value = 196;
     gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.008, ctx.currentTime + 0.6);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.008 * this.volume), ctx.currentTime + 0.6);
     oscillator.connect(gain);
     gain.connect(ctx.destination);
     oscillator.start();
@@ -124,7 +139,7 @@ class Sfx {
       osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t0 + dur);
     }
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, gain * this.volume), t0 + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
     g.connect(ctx.destination);

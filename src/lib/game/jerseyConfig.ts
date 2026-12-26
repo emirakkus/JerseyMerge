@@ -30,16 +30,16 @@ export interface JerseyStyle {
 export const JERSEY_OUTLINE = "#0E1230";
 
 export const JERSEY_STYLES: readonly JerseyStyle[] = [
-  { value: 2, level: 1, tier: 1, name: "Rookie", primary: "#4C9AFF", secondary: "#0E1230", number: "#FFFFFF" },
-  { value: 4, level: 2, tier: 1, name: "Tangerine", primary: "#FF9F40", secondary: "#0E1230", number: "#FFFFFF" },
-  { value: 8, level: 3, tier: 2, name: "Turquoise", primary: "#2EC4B6", secondary: "#FFFFFF", number: "#FFFFFF" },
-  { value: 16, level: 4, tier: 2, name: "Coral", primary: "#FF5A5F", secondary: "#0E1230", number: "#FFFFFF" },
-  { value: 32, level: 5, tier: 3, name: "Violet Hoops", primary: "#9B5CFF", secondary: "#FFFFFF", number: "#FFFFFF" },
-  { value: 64, level: 6, tier: 3, name: "Gold Hoops", primary: "#FFC93C", secondary: "#0E1230", number: "#FFFFFF" },
-  { value: 128, level: 7, tier: 4, name: "Green Slash", primary: "#3DD68C", secondary: "#0E1230", number: "#FFFFFF" },
-  { value: 256, level: 8, tier: 4, name: "Pink Slash", primary: "#FF7AB8", secondary: "#0E1230", number: "#FFFFFF" },
-  { value: 512, level: 9, tier: 5, name: "Sky Shimmer", primary: "#1B6FD8", secondary: "#5FD0FF", number: "#FFFFFF", trim: "#FFC93C" },
-  { value: 1024, level: 10, tier: 5, name: "Indigo Shimmer", primary: "#4B2FD4", secondary: "#9B7BFF", number: "#FFFFFF", trim: "#FFC93C" },
+  { value: 2, level: 1, tier: 1, name: "Çaylak", primary: "#6089B5", secondary: "#0E1230", number: "#FFFFFF" },
+  { value: 4, level: 2, tier: 1, name: "Bakır", primary: "#B77C60", secondary: "#0E1230", number: "#FFFFFF" },
+  { value: 8, level: 3, tier: 2, name: "Turkuaz", primary: "#559B95", secondary: "#FFFFFF", number: "#FFFFFF" },
+  { value: 16, level: 4, tier: 2, name: "Mercan", primary: "#CE6A70", secondary: "#0E1230", number: "#FFFFFF" },
+  { value: 32, level: 5, tier: 3, name: "Mor Halkalar", primary: "#856BC2", secondary: "#FFFFFF", number: "#FFFFFF" },
+  { value: 64, level: 6, tier: 3, name: "Altın Halkalar", primary: "#D5A43A", secondary: "#0E1230", number: "#FFFFFF" },
+  { value: 128, level: 7, tier: 4, name: "Zümrüt Şerit", primary: "#20DF87", secondary: "#0E1230", number: "#FFFFFF", trim: "#A4FFD2" },
+  { value: 256, level: 8, tier: 4, name: "Pembe Şerit", primary: "#FF48A4", secondary: "#0E1230", number: "#FFFFFF", trim: "#FFC4E1" },
+  { value: 512, level: 9, tier: 5, name: "Gök Işıltısı", primary: "#126CF2", secondary: "#63DFFF", number: "#FFFFFF", trim: "#FFC93C" },
+  { value: 1024, level: 10, tier: 5, name: "Gece Işıltısı", primary: "#6235F5", secondary: "#B79AFF", number: "#FFFFFF", trim: "#FFC93C" },
   { value: 2048, level: 11, tier: 6, name: "Champion", primary: "#FFC93C", secondary: "#FFE28A", number: "#FFFFFF", trim: "#FFE28A" },
 ];
 

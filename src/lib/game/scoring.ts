@@ -43,7 +43,15 @@ export function loadBest(): number {
 }
 
 export function saveBest(value: number): void {
-  safeSet(BEST_KEY, String(Math.max(0, Math.floor(value))));
+  if (Number.isFinite(value)) safeSet(BEST_KEY, String(Math.max(loadBest(), 0, Math.floor(value))));
+}
+
+/** One local record for the HUD, menu and profile, including the account record. */
+export function reconcileBest(...scores: number[]): number {
+  const stored = loadBest();
+  const best = Math.max(stored, ...scores.filter(Number.isFinite), 0);
+  if (best > stored) saveBest(best);
+  return best;
 }
 
 export function loadPlayerName(): string {

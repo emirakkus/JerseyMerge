@@ -18,6 +18,12 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${alpha})`;
 }
 
+function shade(hex: string, amount: number): string {
+  const value = Number.parseInt(hex.replace("#", ""), 16);
+  const channel = (shift: number) => Math.round(((value >> shift) & 255) * amount);
+  return `rgb(${channel(16)},${channel(8)},${channel(0)})`;
+}
+
 function silhouettePath(ctx: CanvasRenderingContext2D, s: number): void {
   ctx.beginPath();
   ctx.moveTo(-0.42 * s, -0.44 * s);
@@ -64,13 +70,64 @@ function band(ctx: CanvasRenderingContext2D, s: number, x: number, y: number, w:
   ctx.fillRect(x * s, y * s, w * s, h * s);
 }
 
+/** Fabric details are baked into the cached sprite once per value. */
+function drawFabric(ctx: CanvasRenderingContext2D, s: number, st: JerseyStyle): void {
+  ctx.save();
+  silhouettePath(ctx, s);
+  ctx.clip();
+  // Soft panels give the shirt a curved, tailored surface.
+  const volume = ctx.createLinearGradient(-s * 0.55, 0, s * 0.55, 0);
+  volume.addColorStop(0, "rgba(0,0,0,.22)");
+  volume.addColorStop(.18, "rgba(255,255,255,.09)");
+  volume.addColorStop(.52, "rgba(255,255,255,.02)");
+  volume.addColorStop(.86, "rgba(0,0,0,.06)");
+  volume.addColorStop(1, "rgba(0,0,0,.23)");
+  ctx.fillStyle = volume;
+  ctx.fillRect(-s, -s, 2 * s, 2 * s);
+  ctx.lineWidth = s * .012;
+  ctx.strokeStyle = "rgba(255,255,255,.30)";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * .4 * s, -.39 * s);
+    ctx.quadraticCurveTo(side * .46 * s, -.16 * s, side * .52 * s, .06 * s);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(side * .84 * s, -.015 * s);
+    ctx.quadraticCurveTo(side * .69 * s, .06 * s, side * .55 * s, .025 * s);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(0,0,0,.25)";
+  ctx.beginPath();
+  ctx.moveTo(-.47 * s, .65 * s);
+  ctx.quadraticCurveTo(0, .69 * s, .47 * s, .65 * s);
+  ctx.stroke();
+  // A small original crest and manufacturer stitch distinguish the chest.
+  if (st.tier >= 2) {
+    ctx.fillStyle = st.trim ?? "rgba(255,255,255,.78)";
+    ctx.beginPath();
+    ctx.moveTo(.26 * s, -.19 * s);
+    ctx.lineTo(.39 * s, -.19 * s);
+    ctx.lineTo(.38 * s, -.10 * s);
+    ctx.quadraticCurveTo(.33 * s, -.04 * s, .325 * s, -.04 * s);
+    ctx.quadraticCurveTo(.26 * s, -.08 * s, .26 * s, -.19 * s);
+    ctx.fill();
+    ctx.fillStyle = "rgba(15,23,48,.65)";
+    starPath(ctx, .325 * s, -.135 * s, .038 * s);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.fillRect(-.37 * s, -.15 * s, .1 * s, .018 * s);
+  }
+  ctx.restore();
+}
+
 /** Tier-specific pattern, clipped to the silhouette by the caller. */
 function drawTierPattern(ctx: CanvasRenderingContext2D, s: number, st: JerseyStyle): void {
   const c = st.secondary;
   ctx.fillStyle = c;
   switch (st.tier) {
     case 2: {
-      // two-tone sleeve stripes (both sleeves)
+      // Tonal sleeves with a narrow cuff stripe.
+      ctx.fillStyle = shade(st.primary, .76);
       ctx.save();
       sleevePath(ctx, s);
       ctx.fill();
@@ -79,6 +136,18 @@ function drawTierPattern(ctx: CanvasRenderingContext2D, s: number, st: JerseySty
       ctx.scale(-1, 1);
       sleevePath(ctx, s);
       ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = st.secondary === JERSEY_OUTLINE ? "rgba(255,255,255,.72)" : st.secondary;
+      ctx.save();
+      sleevePath(ctx, s);
+      ctx.clip();
+      band(ctx, s, -.9, -.035, .42, .035);
+      ctx.restore();
+      ctx.save();
+      ctx.scale(-1, 1);
+      sleevePath(ctx, s);
+      ctx.clip();
+      band(ctx, s, -.9, -.035, .42, .035);
       ctx.restore();
       break;
     }
@@ -99,6 +168,7 @@ function drawTierPattern(ctx: CanvasRenderingContext2D, s: number, st: JerseySty
       ctx.rotate(-0.35);
       ctx.fillRect(-1.2 * s, -0.02 * s, 2.4 * s, 0.2 * s);
       ctx.restore();
+      ctx.fillStyle = shade(st.primary, .72);
       ctx.save();
       sleevePath(ctx, s);
       ctx.fill();
@@ -169,6 +239,14 @@ function drawTierPattern(ctx: CanvasRenderingContext2D, s: number, st: JerseySty
 
 /** Sticker jersey: flat/gradient fill, tier pattern, collar, level number, thick outline. */
 export function drawJersey(ctx: CanvasRenderingContext2D, s: number, st: JerseyStyle, includeNumber = true): void {
+  if (st.value >= 128) {
+    const halo = ctx.createRadialGradient(0, 0, s * .45, 0, 0, s * 1.08);
+    halo.addColorStop(0, withAlpha(st.primary, .28));
+    halo.addColorStop(.65, withAlpha(st.primary, .16));
+    halo.addColorStop(1, withAlpha(st.primary, 0));
+    ctx.fillStyle = halo;
+    ctx.fillRect(-s * 1.08, -s * 1.08, s * 2.16, s * 2.16);
+  }
   // champion (tier 6) gets a soft gold halo so it reads as premium at a glance
   if (st.tier === 6) {
     const glow = ctx.createRadialGradient(0, 0.1 * s, 0.2 * s, 0, 0.1 * s, 1.22 * s);
@@ -205,13 +283,18 @@ export function drawJersey(ctx: CanvasRenderingContext2D, s: number, st: JerseyS
   ctx.fillRect(-s, -s, 2 * s, 2 * s);
   ctx.restore();
 
+  drawFabric(ctx, s, st);
+
   // collar
-  ctx.strokeStyle = st.tier >= 5 && st.trim ? st.trim : st.secondary;
-  ctx.lineWidth = s * 0.09;
+  ctx.strokeStyle = "rgba(0,0,0,.32)";
+  ctx.lineWidth = s * .115;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(-0.23 * s, -0.375 * s);
   ctx.quadraticCurveTo(0, -0.15 * s, 0.23 * s, -0.375 * s);
+  ctx.stroke();
+  ctx.strokeStyle = st.trim ?? "rgba(255,255,255,.88)";
+  ctx.lineWidth = s * .065;
   ctx.stroke();
 
   // value number (2, 4, 8 … 2048) — outlined sticker style

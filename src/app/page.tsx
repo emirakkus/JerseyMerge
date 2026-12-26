@@ -61,6 +61,7 @@ import { api, getCachedUser, getToken, setCachedUser, setToken, type ApiUser } f
 import {
   addLifetimeStats,
   loadBest,
+  reconcileBest,
   loadOwnedBadges,
   loadTopScores,
   recordScore,
@@ -74,6 +75,7 @@ import { FirstRunGuide } from "@/components/game/FirstRunGuide";
 import { loadHapticsEnabled, setHapticsEnabled } from "@/lib/game/haptics";
 import { decodeChallengeCode, randomChallengeSeed, type FriendChallenge } from "@/lib/game/friendChallenge";
 import { FIELD_THEMES, resolveFieldTheme, unlockedFieldThemes, type FieldThemeId } from "@/lib/game/fieldThemes";
+import type { SpecialGoal } from "@/lib/game/specialChallenges";
 
 interface MeResponse {
   user: ApiUser;
@@ -103,6 +105,7 @@ function saveDailyPlayedScore(dayKey: string, score: number): number {
 type RequestedRun =
   | { mode: "classic" }
   | { mode: "daily"; seed: number }
+  | { mode: "special"; goal: SpecialGoal }
   | { mode: "challenge"; challenge: FriendChallenge };
 
 export default function HomePage() {
@@ -111,6 +114,11 @@ export default function HomePage() {
   const [status, setStatus] = useState<GameStatus>("idle");
   const [score, setScore] = useState(0);
   const [best, setBest] = useState(0);
+  useEffect(() => {
+    const syncBest = () => setBest(loadBest());
+    window.addEventListener("storage", syncBest);
+    return () => window.removeEventListener("storage", syncBest);
+  }, []);
   const [next, setNext] = useState(2);
   const [upcoming, setUpcoming] = useState(4);
   const [following, setFollowing] = useState(8);
@@ -133,8 +141,13 @@ export default function HomePage() {
   }));
   const [combo, setCombo] = useState<ComboEvent | null>(null);
   const comboDeadline = useRef(0);
-  const [mode, setMode] = useState<"classic" | "daily" | "challenge">("classic");
-  const modeRef = useRef<"classic" | "daily" | "challenge">("classic");
+  const [mode, setMode] = useState<"classic" | "daily" | "challenge" | "special">("classic");
+  const modeRef = useRef<"classic" | "daily" | "challenge" | "special">("classic");
+  const [specialGoal, setSpecialGoal] = useState<SpecialGoal | null>(null);
+  const [specialSuccess, setSpecialSuccess] = useState(false);
+  const [specialDrops, setSpecialDrops] = useState(0);
+  const runCombo = useRef(0);
+  const [finalCombo, setFinalCombo] = useState(0);
   const [dayKey, setDayKey] = useState("");
   const [dailyPlayedScore, setDailyPlayedScore] = useState<number | null>(null);
   const [dailySyncError, setDailySyncError] = useState(false);
@@ -174,6 +187,7 @@ export default function HomePage() {
   const [authOpen, setAuthOpen] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [musicEnabled, setMusicEnabledState] = useState(false);
   const [hapticsEnabled, setHapticsState] = useState(true);
   const cheerTimer = useRef<number | null>(null);
@@ -215,6 +229,9 @@ export default function HomePage() {
     setTop(loadTopScores());
     setBadges(loadOwnedBadges());
     setMuted(sfx.loadMuted());
+    const savedVolume = sfx.loadVolume();
+    sfx.setVolume(savedVolume);
+    setVolume(savedVolume);
     sfx.setMuted(sfx.loadMuted());
     const musicOn = sfx.loadMusicEnabled();
     setMusicEnabledState(musicOn);
@@ -237,7 +254,7 @@ export default function HomePage() {
     api<MeResponse>("/api/auth/me")
       .then((data) => {
         setUser(data.user);
-        setBest(data.user.bestScore);
+        setBest(reconcileBest(data.user.bestScore));
         setTop(data.top);
         setBadges(data.badges);
       })
@@ -277,7 +294,7 @@ export default function HomePage() {
 
   const handleScore = useCallback((s: number, b: number) => {
     setScore(s);
-    setBest(b);
+    setBest(reconcileBest(b));
     if (modeRef.current === "daily") {
       const dk = dayKey || utcDayKey();
       setDailyPlayedScore(saveDailyPlayedScore(dk, s));
@@ -298,13 +315,14 @@ export default function HomePage() {
   const handleDanger = useCallback((d: boolean) => setDanger(d), []);
   const handlePowerups = useCallback((p: PowerupSnapshot) => {
     setPowerups(p);
-    if (modeRef.current !== "challenge" && (status === "playing" || status === "over")) {
+    if (modeRef.current !== "challenge" && modeRef.current !== "special" && (status === "playing" || status === "over")) {
       const stock = saveBank({ joker: p.inventory.joker, bomb: p.inventory.bomb, scramble: p.inventory.scramble });
       if (user) api("/api/powerups", { method: "PUT", body: JSON.stringify({ stock }) }).catch(() => {});
     }
   }, [status, user]);
 
   const handleCombo = useCallback((c: ComboEvent) => {
+    runCombo.current = Math.max(runCombo.current, c.count);
     if (c.count >= 2) {
       setCombo(c);
       comboDeadline.current = Date.now() + COMBO_RULES.windowMs;
@@ -469,6 +487,12 @@ export default function HomePage() {
 
   const handleGameEvent = useCallback(
     (e: GameEvent) => {
+      if (modeRef.current === "special") {
+        if (e.type === "drop") setSpecialDrops((n) => n + 1);
+        if (e.type === "gameover") setSpecialSuccess(e.specialSuccess === true);
+        if (e.type === "merge") runMaxValue.current = Math.max(runMaxValue.current, e.value);
+        return;
+      }
       if (modeRef.current === "challenge") {
         if (e.type === "merge") {
           runMaxValue.current = Math.max(runMaxValue.current, e.value);
@@ -530,6 +554,9 @@ export default function HomePage() {
         )
           .then((r) => {
             setDailyMeta((m) => (m ? { ...m, claimed: r.claimed } : m));
+            setFieldToast(GAME_UI.questClaimed);
+            if (fieldToastTimer.current !== null) window.clearTimeout(fieldToastTimer.current);
+            fieldToastTimer.current = window.setTimeout(() => setFieldToast(""), 2200);
             if (r.stock) {
               saveBank(r.stock);
               setPowerups((p) => ({ ...p, inventory: { ...p.inventory, ...r.stock } }));
@@ -542,6 +569,9 @@ export default function HomePage() {
         const list = loadClaimed(dayKey);
         if (list.includes(questId)) return;
         saveClaimed(dayKey, [...list, questId]);
+        setFieldToast(GAME_UI.questClaimed);
+        if (fieldToastTimer.current !== null) window.clearTimeout(fieldToastTimer.current);
+        fieldToastTimer.current = window.setTimeout(() => setFieldToast(""), 2200);
         setDailyMeta((m) => (m ? { ...m, claimed: [...list, questId] } : m));
         addBank({ [quest.reward]: 1 } as Record<string, number>);
         const stock = loadBank();
@@ -559,7 +589,8 @@ export default function HomePage() {
 
       const totalUsed = Object.values(powerups.used).reduce((a, b) => a + b, 0);
       const isDaily = modeRef.current === "daily";
-      const isChallenge = modeRef.current === "challenge";
+      const isChallenge = modeRef.current === "challenge" || modeRef.current === "special";
+      setFinalCombo(runCombo.current);
       if (isDaily) {
         // Daily challenge: guests play but are not recorded.
         const dk = runDayKey.current || dayKey || utcDayKey();
@@ -595,13 +626,13 @@ export default function HomePage() {
           body: JSON.stringify({ score: s, timeMs, powerupsUsed: totalUsed, bestCombo: powerups.bestCombo }),
         })
           .then((r) => {
-            setBest(r.best);
+            setBest(reconcileBest(r.best));
             setIsNewBest(r.isNewBest);
             setTop(r.top);
           })
           .catch(() => {
             const local = recordScore(s, timeMs, user.username);
-            setBest(local.best);
+            setBest(reconcileBest(local.best));
             setIsNewBest(local.isNewBest);
             setTop(local.top);
           });
@@ -621,7 +652,7 @@ export default function HomePage() {
         // Guest: keep progress (incl. power-up stats) in this browser.
         const local = recordScore(s, timeMs, "Player");
         addLifetimeStats(totalUsed, powerups.bestCombo);
-        setBest(local.best);
+        setBest(reconcileBest(local.best));
         setIsNewBest(local.isNewBest);
         setTop(local.top);
       }
@@ -638,13 +669,18 @@ export default function HomePage() {
   );
 
   const beginRun = useCallback(
-    (runMode: "classic" | "daily" | "challenge", seed?: number, challenge?: FriendChallenge) => {
+    (runMode: "classic" | "daily" | "challenge" | "special", seed?: number, challenge?: FriendChallenge, goal?: SpecialGoal) => {
       sfx.unlock();
       const runDay = runMode === "daily" ? utcDayKey() : "";
       const seedForRun = seed ?? (runMode === "daily" ? dailySeed(runDay) : randomChallengeSeed());
       runSeed.current = seedForRun;
       runDayKey.current = runDay;
       modeRef.current = runMode;
+      runCombo.current = 0;
+      setFinalCombo(0);
+      setSpecialGoal(goal ?? null);
+      setSpecialSuccess(false);
+      setSpecialDrops(0);
       runMaxValue.current = 2;
       setHighestReached(2);
       setMissions(initialMissionViews());
@@ -656,7 +692,9 @@ export default function HomePage() {
       setActiveChallenge(runMode === "challenge" ? challenge ?? null : null);
       setChallengeInvite(null);
       setIsNewBest(false);
-      if (runMode === "daily") {
+      if (runMode === "special" && goal) {
+        gameRef.current?.startSpecial(seedForRun, goal);
+      } else if (runMode === "daily") {
         gameRef.current?.startDaily(seedForRun, bonus);
       } else if (runMode === "challenge") {
         gameRef.current?.startChallenge(seedForRun);
@@ -677,6 +715,7 @@ export default function HomePage() {
 
   const launchRequestedRun = useCallback((run: RequestedRun) => {
     if (run.mode === "daily") beginRun("daily", run.seed);
+    else if (run.mode === "special") beginRun("special", undefined, undefined, run.goal);
     else if (run.mode === "challenge") beginRun("challenge", run.challenge.seed, run.challenge);
     else beginRun("classic");
   }, [beginRun]);
@@ -706,6 +745,7 @@ export default function HomePage() {
   }, [firstRunGuide, launchRequestedRun]);
 
   const startGame = useCallback(() => requestRun({ mode: "classic" }), [requestRun]);
+  const startSpecial = useCallback((goal: SpecialGoal) => requestRun({ mode: "special", goal }), [requestRun]);
 
   const startChallenge = useCallback((challenge: FriendChallenge) => {
     requestRun({ mode: "challenge", challenge });
@@ -787,11 +827,11 @@ export default function HomePage() {
 
   const handleAuthed = useCallback((u: ApiUser) => {
     setUser(u);
-    setBest(u.bestScore);
+    setBest(reconcileBest(u.bestScore));
     api<MeResponse>("/api/auth/me")
       .then((data) => {
         setUser(data.user);
-        setBest(data.user.bestScore);
+        setBest(reconcileBest(data.user.bestScore));
         setTop(data.top);
         setBadges(data.badges);
       })
@@ -1009,6 +1049,12 @@ export default function HomePage() {
           <section className="layout-board">
           <GameBoard
             gameRef={gameRef}
+            onRestart={() => {
+              if (mode === "special" && specialGoal) beginRun("special", runSeed.current, undefined, specialGoal);
+              else if (mode === "daily") beginRun("daily", runSeed.current);
+              else if (mode === "challenge" && activeChallenge) beginRun("challenge", activeChallenge.seed, activeChallenge);
+              else beginRun("classic");
+            }}
             fieldTheme={selectedFieldTheme}
             onScore={handleScore}
             onNext={handleNext}
@@ -1024,10 +1070,15 @@ export default function HomePage() {
           >
             {status === "idle" && <Mascot mood={mood} />}
             {combo && combo.count >= 2 && (
-              <div role="status" aria-live="polite" className="combo-chip pointer-events-none absolute left-2 top-2 z-[5] rounded-full bg-[#101d42]/85 px-3 py-1 shadow-lg">
+              <div key={combo.count} role="status" aria-live="polite" className="combo-chip combo-celebrate pointer-events-none absolute left-2 top-2 z-[5] rounded-full bg-[#101d42]/85 px-3 py-1 shadow-lg" style={{ "--combo-scale": Math.min(1.22, 1.06 + combo.count * 0.025) } as React.CSSProperties}>
                 <span className="font-display text-sm tracking-wide text-amber-300">
                   {GAME_UI.combo(combo.count, combo.multiplier)}
                 </span>
+              </div>
+            )}
+            {mode === "special" && specialGoal && (status === "playing" || status === "paused") && (
+              <div className="special-hud" role="status">
+                {specialGoal.title} · {GAME_UI.special.drops(Math.max(0, specialGoal.drops - specialDrops))}
               </div>
             )}
             {status === "idle" && challengeInvite && (
@@ -1087,6 +1138,7 @@ export default function HomePage() {
                 onOpenAuth={openAuth}
                 onPlay={startGame}
                 onPlayDaily={startDaily}
+                onPlaySpecial={startSpecial}
                 onRetryDaily={loadDailyState}
                 onClaimQuest={claimQuest}
                 playerLevel={lvlInfo.level}
@@ -1099,10 +1151,17 @@ export default function HomePage() {
             {status === "paused" && <PauseOverlay
               muted={muted}
               musicEnabled={musicEnabled}
+              volume={volume}
+              onVolume={(value) => { sfx.setVolume(value); setVolume(value); }}
               onToggleSound={toggleMute}
               onToggleMusic={toggleMusic}
               onResume={togglePause}
-              onRestart={startGame}
+              onRestart={() => {
+                if (mode === "special" && specialGoal) beginRun("special", runSeed.current, undefined, specialGoal);
+                else if (mode === "daily") beginRun("daily", runSeed.current);
+                else if (mode === "challenge" && activeChallenge) beginRun("challenge", activeChallenge.seed, activeChallenge);
+                else beginRun("classic");
+              }}
               onMenu={goMenu}
             />}
             {status === "over" && (
@@ -1118,8 +1177,13 @@ export default function HomePage() {
                 challenge={mode === "challenge" ? activeChallenge : null}
                 challengeSeed={runSeed.current}
                 challengeMaxLevel={runMaxValue.current}
+                bestCombo={finalCombo}
+                specialGoal={mode === "special" ? specialGoal : null}
+                specialSuccess={specialSuccess}
+                onRetrySpecial={() => { if (specialGoal) startSpecial(specialGoal); }}
+                fieldName={selectedFieldTheme.name}
                 playerName={user?.username ?? GAME_UI.friendChallenge.guestName}
-                allowFriendChallenge={mode !== "daily"}
+                allowFriendChallenge={mode !== "daily" && mode !== "special"}
                 onPlayAgain={startGame}
                 onRematch={startChallenge}
                 onMenu={goMenu}
@@ -1132,7 +1196,7 @@ export default function HomePage() {
             <PowerupBar
               snapshot={powerups}
               canPlay={status === "playing"}
-              disabledReason={mode === "challenge" ? GAME_UI.friendChallenge.powerupsOff : undefined}
+              disabledReason={mode === "challenge" || mode === "special" ? GAME_UI.friendChallenge.powerupsOff : undefined}
               onUse={usePowerup}
             />
 
@@ -1156,6 +1220,7 @@ export default function HomePage() {
       {authOpen && (
         <AuthModal
           user={user}
+          best={best}
           googleEnabled={googleEnabled}
           onClose={closeAuth}
           onAuthed={handleAuthed}
@@ -1168,6 +1233,8 @@ export default function HomePage() {
       {leaderboardOpen && (
         <LeaderboardModal
           entries={globalTop}
+          best={best}
+          onOpenAuth={() => { setLeaderboardOpen(false); openAuth(); }}
           highlightName={user?.username ?? null}
           onClose={() => setLeaderboardOpen(false)}
         />
@@ -1208,6 +1275,8 @@ export default function HomePage() {
 function PauseOverlay({
   muted,
   musicEnabled,
+  volume,
+  onVolume,
   onToggleSound,
   onToggleMusic,
   onResume,
@@ -1216,6 +1285,8 @@ function PauseOverlay({
 }: {
   muted: boolean;
   musicEnabled: boolean;
+  volume: number;
+  onVolume: (value: number) => void;
   onToggleSound: () => void;
   onToggleMusic: () => void;
   onResume: () => void;
@@ -1275,6 +1346,10 @@ function PauseOverlay({
               {GAME_UI.auth.musicLabel}: {musicEnabled ? GAME_UI.musicOn : GAME_UI.musicOff}
             </button>
           </div>
+          <label className="flex min-h-11 items-center gap-3 text-xs font-bold text-[#E3E7F5]">
+            {GAME_UI.volume} · {Math.round(volume * 100)}%
+            <input type="range" min="0" max="1" step="0.05" value={volume} onChange={(e) => onVolume(Number(e.target.value))} className="flex-1 accent-[#FFC93C]" />
+          </label>
             </>
           )}
         </div>

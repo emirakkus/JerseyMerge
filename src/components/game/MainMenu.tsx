@@ -13,6 +13,7 @@ import type { DailyQuest } from "@/lib/daily/quests";
 import { sortQuestCards, type QuestCard } from "@/lib/daily/questOrder";
 import { GAME_UI, LANG, t, type StringKey } from "@/lib/i18n";
 import { FIELD_THEMES, type FieldThemeId } from "@/lib/game/fieldThemes";
+import { SPECIAL_GOALS, type SpecialGoal } from "@/lib/game/specialChallenges";
 
 type TabId = "quests" | "how" | "scores" | "badges";
 
@@ -99,6 +100,7 @@ interface MainMenuProps {
   onOpenAuth: () => void;
   onPlay: () => void;
   onPlayDaily: () => void;
+  onPlaySpecial: (goal: SpecialGoal) => void;
   onRetryDaily: () => void;
   onClaimQuest: (questId: string) => void;
   playerLevel: number;
@@ -119,6 +121,7 @@ export function MainMenu({
   onOpenAuth,
   onPlay,
   onPlayDaily,
+  onPlaySpecial,
   onRetryDaily,
   onClaimQuest,
   playerLevel,
@@ -129,6 +132,7 @@ export function MainMenu({
 }: MainMenuProps) {
   const [tab, setTab] = useState<TabId>("quests");
   const [pendingMode, setPendingMode] = useState<"classic" | "daily" | null>(null);
+  const [showSpecial, setShowSpecial] = useState(false);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const s = (key: StringKey): string => t(LANG, key) as string;
@@ -228,9 +232,18 @@ export function MainMenu({
           <div key={tab} id={`menu-panel-${tab}`} role="tabpanel" aria-labelledby={`menu-tab-${tab}`} className="menu-panel tab-fade flex flex-none flex-col rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
             {tab === "quests" && <QuestsTab s={s} daily={daily} cards={questCards} onClaim={onClaimQuest} onRetry={onRetryDaily} />}
             {tab === "how" && <HowTab s={s} />}
-            {tab === "scores" && <ScoresTab s={s} top={top} globalTop={globalTop} user={user} />}
+            {tab === "scores" && <ScoresTab s={s} top={top} globalTop={globalTop} user={user} best={best} onOpenAuth={onOpenAuth} />}
             {tab === "badges" && <BadgesTab owned={ownedBadges} />}
           </div>
+          <section className="rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+            <button type="button" aria-expanded={showSpecial} aria-controls="special-goals" onClick={() => setShowSpecial(!showSpecial)} className="flex min-h-11 w-full items-center justify-between text-left text-sm font-extrabold text-[#FFC93C]">
+              {GAME_UI.special.title}<span aria-hidden="true">{showSpecial ? "−" : "+"}</span>
+            </button>
+            {showSpecial && <div id="special-goals" className="grid gap-2">
+              <p className="m-0 text-xs text-[#D8DDF2]">{GAME_UI.special.description}</p>
+              {SPECIAL_GOALS.map((goal) => <button key={goal.id} type="button" onClick={() => onPlaySpecial(goal)} className="min-h-11 rounded-xl bg-[#2EC4B6]/15 px-3 py-2 text-left text-sm font-bold text-[#A0F4E8] ring-1 ring-[#2EC4B6]/40" aria-label={`${GAME_UI.special.start}: ${goal.title}`}>{goal.title}</button>)}
+            </div>}
+          </section>
         </div>
       </div>
 
@@ -377,7 +390,7 @@ function QuestCardView({
         </button>
       )}
       {state === "claimed" && (
-        <p className="m-0 mt-2 flex items-center justify-center gap-1 text-[11px] font-extrabold uppercase tracking-wide text-[#FFC93C]/70">
+        <button type="button" disabled className="mt-2 flex min-h-9 items-center justify-center gap-1 rounded-lg bg-[#FFC93C]/10 text-[11px] font-extrabold uppercase tracking-wide text-[#FFE08A]">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
             <path
               d="M2 6.5 4.8 9 10 3.5"
@@ -389,7 +402,7 @@ function QuestCardView({
             />
           </svg>
           {s("claimed")}
-        </p>
+        </button>
       )}
     </div>
   );
@@ -510,18 +523,22 @@ function ScoresTab({
   top,
   globalTop,
   user,
+  best,
+  onOpenAuth,
 }: {
   s: DictFn;
   top: ScoreEntry[];
   globalTop: ScoreEntry[];
   user: ApiUser | null;
+  best: number;
+  onOpenAuth: () => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
       <div>
         <p className="m-0 text-[12px] font-extrabold uppercase tracking-[0.14em] text-[#9FB0E8]">En iyi skorun</p>
         {top.length === 0 ? (
-          <p className="m-0 mt-1.5 text-[13px] font-semibold text-[#9FB0E8]">{s("noScores")}</p>
+          <p className="m-0 mt-1.5 text-[13px] font-semibold text-[#C7CCEA]">{best > 0 ? GAME_UI.localRecord(best) : s("noScores")}</p>
         ) : (
           <ol className="m-0 mt-1.5 list-none space-y-1.5">
             {top.slice(0, 5).map((entry, i) => (
@@ -551,6 +568,7 @@ function ScoresTab({
         <p className="m-0 text-[12px] font-extrabold uppercase tracking-[0.14em] text-[#FFC93C]">
           Sıralama · tüm oyuncular
         </p>
+        {!user && <button type="button" onClick={onOpenAuth} className="my-2 min-h-11 w-full rounded-xl bg-[#FFC93C] px-3 text-sm font-extrabold text-[#0F1B3D]">{GAME_UI.signInRanking}</button>}
         {globalTop.length === 0 ? (
           <p className="m-0 mt-1.5 text-[13px] font-semibold text-[#9FB0E8]">{s("noBoard")}</p>
         ) : (
@@ -568,6 +586,7 @@ function ScoresTab({
                   {i + 1}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-bold text-white">{entry.name}</span>
+                {user && entry.name === user.username && <span className="rounded-full bg-[#FFC93C] px-2 text-[10px] font-extrabold text-[#0F1B3D]">{GAME_UI.you}</span>}
                 <span className="w-16 text-right font-extrabold tabular-nums text-white">
                   {entry.score.toLocaleString()}
                 </span>

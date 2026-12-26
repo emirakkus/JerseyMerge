@@ -184,6 +184,11 @@ export class FxSystem {
       ctx.font = f.font;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(10,16,42,.78)";
+      const width = ctx.measureText(f.text).width + 14;
+      ctx.beginPath();
+      ctx.roundRect(f.x - width / 2, y - f.size * .65, width, f.size * 1.3, f.size * .5);
+      ctx.fill();
       ctx.lineWidth = 4;
       ctx.strokeStyle = "rgba(10,16,42,0.45)";
       ctx.strokeText(f.text, f.x, y);

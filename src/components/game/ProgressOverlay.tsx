@@ -182,7 +182,7 @@ export function ProgressOverlay({ progress, onClose }: ProgressOverlayProps) {
                         {v}
                       </span>
                       <span className={`text-[10.5px] font-bold leading-none ${unlocked ? "text-[#FFC93C]" : "text-[#4A5680]"}`}>
-                        {unlocked ? GAME_UI.progress.unlocked : GAME_UI.progress.locked}
+                        {unlocked ? GAME_UI.progress.unlocked : GAME_UI.progress.kitRequirement(v)}
                       </span>
                     </div>
                   );
@@ -242,7 +242,7 @@ export function ProgressOverlay({ progress, onClose }: ProgressOverlayProps) {
                       aria-label={`${theme.name} · ${selected ? GAME_UI.progress.selected : unlocked ? GAME_UI.progress.unlocked : GAME_UI.fieldThemes.locked(theme.unlockLevel)}`}
                       className={`min-w-0 rounded-xl border p-2 ${selected ? "border-[#FFC93C] bg-[#FFC93C]/10" : unlocked ? "border-white/15 bg-white/5" : "border-white/10 bg-[#0F1530]"}`}
                     >
-                      <div className="field-theme-preview relative h-12 w-full overflow-hidden rounded-lg" style={{ background: theme.preview }} aria-hidden="true">
+                      <div className={`field-theme-preview relative h-12 w-full overflow-hidden rounded-lg ${unlocked ? "" : "grayscale opacity-60"}`} style={{ background: theme.preview }} aria-hidden="true">
                         <span className="field-theme-preview-lines" />
                       </div>
                       <div className="mt-1.5 flex min-w-0 items-center justify-between gap-1">

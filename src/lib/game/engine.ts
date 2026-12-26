@@ -36,6 +36,7 @@ import { GAME_UI } from "@/lib/i18n";
 import { loadHapticsEnabled, setHapticsEnabled, vibrate } from "./haptics";
 import { mulberry32, type Rng } from "./prng";
 import type { GameEvent } from "./events";
+import { SpecialRun, type SpecialGoal } from "./specialChallenges";
 import { CLASSIC_FIELD_THEME, type FieldTheme } from "./fieldThemes";
 import {
   BOMB_BLAST_RADIUS,
@@ -149,6 +150,7 @@ export class JerseyEngine {
   private lastDropAt = -1e9;
   private breachMs = 0;
   private elapsedMs = 0;
+  private special: SpecialRun | null = null;
   private breachWarned = false;
 
   private powerups: PowerupInventory = initialInventory();
@@ -256,8 +258,15 @@ export class JerseyEngine {
     this.beginRun("challenge", mulberry32(seed));
   }
 
+  startSpecial(seed: number, goal: SpecialGoal): void {
+    this.startChallenge(seed);
+    this.special = new SpecialRun(goal);
+  }
+
   private beginRun(mode: GameMode, rng: Rng, bonus?: Partial<PowerupInventory>): void {
     if (this.destroyed) return;
+    this.best = Math.max(this.best, loadBest());
+    this.special = null;
     this.mode = mode;
     this.rng = rng;
     this.dailyBag = [];
@@ -356,6 +365,7 @@ export class JerseyEngine {
 
   drop(): void {
     if (this.status !== "playing") return;
+    if (this.special && this.special.drops >= this.special.goal.drops) return;
     const now = performance.now();
     if (now - this.lastDropAt < DROP_COOLDOWN_MS) return;
     this.takeSnapshot();
@@ -368,6 +378,7 @@ export class JerseyEngine {
     this.jerseys.push(jersey);
     this.byId.set(body.id, jersey);
     this.lastDropAt = now;
+    this.special?.drop(this.elapsedMs);
     this.canUndo = true;
     sfx.drop();
     if (this.nextValue >= 64) {
@@ -484,6 +495,7 @@ export class JerseyEngine {
     if (!inv) return;
     this.powerups = inv;
     this.used[id] += 1;
+    if (id === "joker") vibrate(20);
     const x = this.clampAim(this.aimX, radius);
     const body = createJerseyBody(x, DROP_Y, radius);
     Matter.Body.setVelocity(body, { x: (this.rng() - 0.5) * 0.8, y: 2.2 });
@@ -618,6 +630,7 @@ export class JerseyEngine {
         steps += 1;
       }
       if (steps > 0) this.afterPhysics(dt);
+      if (this.status === "playing" && this.special?.shouldEnd(this.elapsedMs)) this.gameOver();
     } else {
       this.accumulator = 0;
     }
@@ -704,6 +717,7 @@ export class JerseyEngine {
     this.comboCount = nextCombo(this.comboCount, this.lastMergeAt, this.elapsedMs);
     this.lastMergeAt = this.elapsedMs;
     this.bestCombo = Math.max(this.bestCombo, this.comboCount);
+    this.special?.merge(value, this.comboCount);
     const mult = comboMultiplier(this.comboCount);
     const gain = mergeGain(value, this.comboCount);
     const bonus = streakBonus(this.comboCount);
@@ -768,6 +782,7 @@ export class JerseyEngine {
 
   /** Adds points, keeps the live best in sync and celebrates records / level-ups. */
   private addScore(amount: number): void {
+    this.best = Math.max(this.best, loadBest());
     const crossedBest = this.mode !== "challenge" && this.best > 0 && this.score + amount > this.best;
     const levelBefore = levelFor(this.score);
     this.score += amount;
@@ -840,6 +855,7 @@ export class JerseyEngine {
       if (!this.breachWarned) {
         this.breachWarned = true;
         sfx.warn();
+        vibrate(25);
         this.callbacks.onDanger(true);
       }
       if (this.breachMs >= BREACH_GRACE_MS) {
@@ -860,7 +876,7 @@ export class JerseyEngine {
     this.shakeFx(10);
     sfx.gameover();
     vibrate([60, 40, 60]);
-    this.emitEvent({ type: "gameover", score: this.score });
+    this.emitEvent({ type: "gameover", score: this.score, ...(this.special ? { specialSuccess: this.special.completed } : {}) });
     // React records the score (with match time + stats) via this event.
     this.callbacks.onMissions(this.missions.view());
     this.callbacks.onGameOver(this.score);
@@ -916,6 +932,7 @@ export class JerseyEngine {
     this.frameState.nextValue = this.nextValue;
     this.frameState.showAim = this.status === "playing";
     this.frameState.dangerLevel = this.dangerLevel;
+    this.frameState.dangerRemaining = this.breachMs > 0 ? Math.max(0, (BREACH_GRACE_MS - this.breachMs) / 1000) : undefined;
     this.frameState.ts = ts;
     this.frameState.reducedMotion = this.reducedMotion;
     drawFrame(this.ctx, this.viewScale, off, this.fx, this.frameState);

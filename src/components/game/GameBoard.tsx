@@ -8,6 +8,7 @@ import type { PowerupSnapshot } from "@/lib/game/powerups";
 import { sfx } from "@/lib/game/sfx";
 import type { FieldTheme } from "@/lib/game/fieldThemes";
 import { GAME_UI } from "@/lib/i18n";
+import type { SpecialGoal } from "@/lib/game/specialChallenges";
 
 export interface GameHandle {
   start: (bonus?: Partial<PowerupSnapshot["inventory"]>, seed?: number) => void;
@@ -23,6 +24,7 @@ export interface GameHandle {
   undoDrop: () => void;
   startDaily: (seed: number, bonus?: Partial<PowerupSnapshot["inventory"]>) => void;
   startChallenge: (seed: number) => void;
+  startSpecial: (seed: number, goal: SpecialGoal) => void;
   setFieldTheme: (theme: FieldTheme) => void;
 }
 
@@ -33,6 +35,7 @@ interface GameBoardProps {
   onUpcoming: (value: number) => void;
   onFollowing: (value: number) => void;
   onGameOver: (score: number) => void;
+  onRestart: () => void;
   onMissions: (missions: MissionView[]) => void;
   onBadges: (owned: string[]) => void;
   onDanger: (danger: boolean) => void;
@@ -44,15 +47,15 @@ interface GameBoardProps {
 }
 
 /** Canvas host: owns the engine instance, pointer + keyboard input and DPR sizing. */
-export function GameBoard({ gameRef, onScore, onNext, onUpcoming, onFollowing, onGameOver, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent, fieldTheme, children }: GameBoardProps) {
+export function GameBoard({ gameRef, onScore, onNext, onUpcoming, onFollowing, onGameOver, onRestart, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent, fieldTheme, children }: GameBoardProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<JerseyEngine | null>(null);
   const touchPointerRef = useRef<number | null>(null);
-  const cbRef = useRef({ onScore, onNext, onUpcoming, onFollowing, onGameOver, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent });
+  const cbRef = useRef({ onScore, onNext, onUpcoming, onFollowing, onGameOver, onRestart, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent });
   useEffect(() => {
     // Keep the callback slot current without recreating the engine.
-    cbRef.current = { onScore, onNext, onUpcoming, onFollowing, onGameOver, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent };
+    cbRef.current = { onScore, onNext, onUpcoming, onFollowing, onGameOver, onRestart, onMissions, onBadges, onDanger, onPowerups, onCombo, onGameEvent };
   });
 
   useEffect(() => {
@@ -99,6 +102,7 @@ export function GameBoard({ gameRef, onScore, onNext, onUpcoming, onFollowing, o
       undoDrop: () => engine.undoDrop(),
       startDaily: (seed, bonus) => engine.startDaily(seed, bonus),
       startChallenge: (seed) => engine.startChallenge(seed),
+      startSpecial: (seed, goal) => engine.startSpecial(seed, goal),
       setFieldTheme: (theme) => engine.setFieldTheme(theme),
     };
 
@@ -145,7 +149,7 @@ export function GameBoard({ gameRef, onScore, onNext, onUpcoming, onFollowing, o
           break;
         case "KeyR":
           e.preventDefault();
-          if (!e.repeat && engine.status !== "idle") engine.start();
+          if (!e.repeat && engine.status !== "idle") cbRef.current.onRestart();
           break;
         default:
           break;

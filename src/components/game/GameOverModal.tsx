@@ -7,13 +7,17 @@ import { ACHIEVEMENTS } from "@/lib/data/achievements";
 import type { DailyResultInfo } from "@/lib/daily/types";
 import { rankBadgeClass } from "./Leaderboard";
 import { GAME_UI } from "@/lib/i18n";
-import { useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { createChallengeCode, type FriendChallenge } from "@/lib/game/friendChallenge";
+import { renderMatchCard } from "@/lib/game/matchCard";
+import type { SpecialGoal } from "@/lib/game/specialChallenges";
 
 interface GameOverModalProps {
   score: number;
   best: number;
   timeMs: number;
+  fieldName: string;
   isNewBest: boolean;
   top: ScoreEntry[];
   newBadges: string[];
@@ -22,6 +26,10 @@ interface GameOverModalProps {
   challenge?: FriendChallenge | null;
   challengeSeed: number;
   challengeMaxLevel: number;
+  bestCombo: number;
+  specialGoal?: SpecialGoal | null;
+  specialSuccess?: boolean;
+  onRetrySpecial: () => void;
   playerName: string;
   allowFriendChallenge: boolean;
   onPlayAgain: () => void;
@@ -36,10 +44,32 @@ function cheerLine(score: number): string {
   return GAME_UI.keepPracticing;
 }
 
+const cardBackdropStyle: CSSProperties = {
+  position: "fixed", inset: 0, zIndex: 50, display: "flex",
+  alignItems: "center", justifyContent: "center",
+  padding: "max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left))",
+  background: "rgba(5, 9, 25, .78)", boxSizing: "border-box",
+};
+const cardSheetStyle: CSSProperties = {
+  position: "relative", inset: "auto", width: "min(100%, 440px)", maxWidth: "440px",
+  maxHeight: "100%", minHeight: 0, boxSizing: "border-box", display: "flex",
+  flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start",
+  gap: "12px", padding: "16px", overflowY: "auto", overscrollBehavior: "contain",
+  border: "1px solid rgba(255,255,255,.18)", borderRadius: "22px",
+  background: "linear-gradient(155deg, #172249, #291e53)", color: "#fff",
+  boxShadow: "0 16px 48px rgba(0,0,0,.4)",
+};
+const cardButtonStyle: CSSProperties = {
+  minHeight: 44, minWidth: 0, borderRadius: 12, padding: "8px 10px",
+  border: "1px solid rgba(255,255,255,.18)", background: "rgba(255,255,255,.08)",
+  color: "#f1f3ff", fontWeight: 800, cursor: "pointer",
+};
+
 export function GameOverModal({
   score,
   best,
   timeMs,
+  fieldName,
   isNewBest,
   top,
   newBadges,
@@ -48,6 +78,10 @@ export function GameOverModal({
   challenge,
   challengeSeed,
   challengeMaxLevel,
+  bestCombo,
+  specialGoal,
+  specialSuccess,
+  onRetrySpecial,
   playerName,
   allowFriendChallenge,
   onPlayAgain,
@@ -55,6 +89,49 @@ export function GameOverModal({
   onMenu,
 }: GameOverModalProps) {
   const [shareToast, setShareToast] = useState("");
+  const [cardOpen, setCardOpen] = useState(false);
+  const cardDialog = useRef<HTMLDivElement>(null);
+  const cardTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!cardOpen) return;
+    const dialog = cardDialog.current;
+    dialog?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    return () => cardTrigger.current?.focus();
+  }, [cardOpen]);
+  const [card, setCard] = useState<{ blob: Blob; url: string } | null>(null);
+  useEffect(() => {
+    if (!cardOpen) return;
+    let cancelled = false;
+    let url = "";
+    renderMatchCard(score, challengeMaxLevel, bestCombo, timeMs, fieldName).then((blob) => {
+      if (cancelled) return;
+      url = URL.createObjectURL(blob);
+      setCard({ blob, url });
+    }).catch(() => { if (!cancelled) setShareToast(GAME_UI.matchCard.error); });
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+  }, [cardOpen, score, challengeMaxLevel, bestCombo, timeMs, fieldName]);
+  const shareMatchCard = async (action: "share" | "download" | "copy") => {
+    if (!card) return;
+    try {
+      const file = new File([card.blob], "jersey-merge.png", { type: "image/png" });
+      if (action === "copy") {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": card.blob })]);
+        setShareToast(GAME_UI.matchCard.copied);
+        return;
+      }
+      if (action === "share" && navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: GAME_UI.matchCard.title }); return; }
+        catch (error) { if (error instanceof DOMException && error.name === "AbortError") return; }
+      }
+      const link = document.createElement("a");
+      link.href = card.url;
+      link.download = file.name;
+      link.click();
+      setShareToast(GAME_UI.matchCard.download);
+    } catch {
+      setShareToast(GAME_UI.matchCard.error);
+    }
+  };
   const shareOrCopy = async (title: string, text: string, copiedMessage: string): Promise<void> => {
     setShareToast("");
     if (navigator.share) {
@@ -104,10 +181,36 @@ export function GameOverModal({
         aria-label={GAME_UI.gameOver}
         className="w-full max-w-[330px] overflow-y-auto rounded-3xl bg-[#16204A] p-5 text-center text-white shadow-2xl ring-4 ring-[#FFC93C] max-h-[92%]"
       >
+        {cardOpen && createPortal(<div className="match-card-backdrop" style={cardBackdropStyle} onClick={(e) => {
+          if (e.target === e.currentTarget) { setCardOpen(false); setCard(null); setShareToast(""); }
+        }}><div ref={cardDialog} className="match-card-sheet" style={cardSheetStyle} role="dialog" aria-modal="true" aria-label={GAME_UI.matchCard.preview}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.stopPropagation(); setCardOpen(false); setCard(null); setShareToast(""); }
+            if (e.key === "Tab" && cardDialog.current) {
+              const buttons = cardDialog.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+              if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); buttons[buttons.length - 1]?.focus(); }
+              else if (!e.shiftKey && document.activeElement === buttons[buttons.length - 1]) { e.preventDefault(); buttons[0]?.focus(); }
+            }
+          }}>
+          <div className="match-card-heading" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{GAME_UI.matchCard.preview}</h2>
+            <button type="button" className="match-card-close" style={{ ...cardButtonStyle, width: 44, flexShrink: 0, padding: 0, fontSize: 24 }} aria-label={GAME_UI.cancel} onClick={() => { setCardOpen(false); setCard(null); setShareToast(""); }}>×</button>
+          </div>
+          {card && <img src={card.url} alt={GAME_UI.matchCard.alt} style={{ display: "block", width: "100%", maxWidth: "100%", height: "auto", maxHeight: "42dvh", objectFit: "contain", borderRadius: 12 }} />}
+          <button type="button" className="match-card-primary" style={{ ...cardButtonStyle, background: "#ffc93c", color: "#0f1b3d" }} disabled={!card} onClick={() => void shareMatchCard("share")}>{GAME_UI.share}</button>
+          <div className="match-card-actions" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))", gap: 8 }}>
+            <button type="button" style={cardButtonStyle} disabled={!card} onClick={() => void shareMatchCard("download")}>{GAME_UI.matchCard.downloadAction}</button>
+            {typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function" &&
+              <button type="button" style={cardButtonStyle} disabled={!card} onClick={() => void shareMatchCard("copy")}>{GAME_UI.matchCard.copy}</button>}
+          </div>
+          <button type="button" className="match-card-replay" style={{ ...cardButtonStyle, background: "transparent", borderColor: "transparent" }} onClick={onPlayAgain}>{GAME_UI.playAgain}</button>
+          <p className="match-card-status" role="status">{shareToast}</p>
+        </div></div>, document.body)}
         <p className="m-0 text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#FF7A7D]">{GAME_UI.gameOver}</p>
         <h2 className="m-0 mt-1 font-display text-[26px] leading-tight tracking-tight text-white">
-          {challenge ? (score > challenge.score ? GAME_UI.friendChallenge.won : GAME_UI.friendChallenge.lost) : cheerLine(score)}
+          {specialGoal ? (specialSuccess ? GAME_UI.special.success : GAME_UI.special.failed) : challenge ? (score > challenge.score ? GAME_UI.friendChallenge.won : GAME_UI.friendChallenge.lost) : cheerLine(score)}
         </h2>
+        {specialGoal && <p className="m-0 mt-2 text-sm font-bold text-[#D8DDF2]">{GAME_UI.special.result(specialGoal.title)}</p>}
 
         {challenge && (
           <p className="m-0 mt-2 text-sm font-bold text-[#E3E7F5]">
@@ -256,7 +359,9 @@ export function GameOverModal({
         )}
 
         <div className="mt-5 flex flex-col gap-2">
-          {challenge ? (
+          {specialGoal ? (
+            <button type="button" onClick={onRetrySpecial} className="min-h-[56px] rounded-2xl bg-[#FFC93C] px-5 py-3 font-display text-[#0F1B3D]">{GAME_UI.playAgain}</button>
+          ) : challenge ? (
             <>
               <button type="button" onClick={() => onRematch(challenge)} className="min-h-[56px] rounded-2xl bg-[#FFC93C] px-5 py-3 font-display tracking-wide text-[#0F1B3D] shadow-[0_4px_0_#D9A406] transition hover:bg-[#FFD76A] active:translate-y-[2px]">
                 {GAME_UI.friendChallenge.rematch}
@@ -289,6 +394,7 @@ export function GameOverModal({
               {GAME_UI.playAgain}
             </button>
           )}
+          <button ref={cardTrigger} type="button" onClick={() => { setShareToast(""); setCardOpen(true); }} className="min-h-[48px] rounded-2xl bg-[#2EC4B6]/15 px-5 py-2.5 text-sm font-extrabold text-[#67e4d5] ring-1 ring-[#2EC4B6]/40">{GAME_UI.matchCard.button}</button>
           <button
             type="button"
             onClick={onMenu}
@@ -297,7 +403,7 @@ export function GameOverModal({
             {GAME_UI.mainMenu}
           </button>
         </div>
-        {shareToast && !daily && <p role="status" className="m-0 mt-2 text-xs text-white/85">{shareToast}</p>}
+        {shareToast && <p role="status" className="m-0 mt-2 text-xs text-white/85">{shareToast}</p>}
         <p className="m-0 mt-3 text-[12.5px] font-semibold text-[#9FB0E8]">
           {GAME_UI.restartTip}
         </p>
